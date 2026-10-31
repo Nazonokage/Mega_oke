@@ -707,6 +707,8 @@ class KaraokeApp(QWidget):
         self.is_paused = False
 
         self.song_database: List[Dict] = []
+        # First-run UX: whether we already asked the operator for a database.
+        self._db_prompt_shown = False
         self.language_map: Dict = {}
         # True whenever the currently-loaded song database came from an
         # encrypted (.mgd) file. Encrypted databases are read-only for now:
@@ -3322,34 +3324,65 @@ class KaraokeApp(QWidget):
 
     def _find_song_index_path(self, folder_path):
         """Return the database file this app should edit/load for a song folder."""
-        if not folder_path or not os.path.isdir(folder_path):
-            return ""
+        from megaoke.db.locate import find_index_file
 
-        idx_files = []
-        for name in os.listdir(folder_path):
-            lower_name = name.lower()
-            if lower_name.startswith('megidx') or lower_name.endswith(
-                    '.idx') or lower_name.startswith(
-                    'songindex') or lower_name.endswith('.mgd'):
-                idx_files.append(os.path.join(folder_path, name))
+        return find_index_file(folder_path)
 
-        if not idx_files:
-            return ""
+    def _maybe_prompt_for_database(self, reason=""):
+        """Schedule the 'where is the database?' prompt without blocking startup."""
+        if getattr(self, '_db_prompt_shown', False) or self.song_database:
+            return
+        self._db_prompt_shown = True
+        if reason:
+            self.log_to_status(f"Song database unavailable ({reason}) - asking operator.")
+        QTimer.singleShot(300, self.prompt_for_song_database)
 
-        def idx_priority(path):
-            name = os.path.basename(path).lower()
-            if name.startswith('megidx'):
-                return (0, name)
-            if name.startswith('songindex'):
-                return (1, name)
-            if name.endswith('.idx'):
-                return (2, name)
-            if name.endswith('.mgd'):
-                # Encrypted database: only picked when no plaintext index exists.
-                return (4, name)
-            return (3, name)
+    def prompt_for_song_database(self):
+        """Let the operator locate an existing database, or import songs to make one."""
+        from megaoke.db.locate import inspect_database_folder
+        from megaoke.ui.database_prompt import (
+            ACTION_BROWSE, ACTION_IMPORT, ACTION_SKIP, DatabasePromptDialog,
+        )
 
-        return sorted(idx_files, key=idx_priority)[0]
+        current = self.settings.get('idx_folder_path', '')
+        action = DatabasePromptDialog.ask(self, current)
+        if action == ACTION_SKIP:
+            self.log_to_status(
+                "No song database loaded. Press F10 to import songs, or F9 to set the folder.")
+            return
+
+        folder = current if os.path.isdir(current) else ""
+        if action == ACTION_BROWSE or not folder:
+            folder = QFileDialog.getExistingDirectory(
+                self, "Select the folder that contains megidx.idx and megmid", folder)
+            if not folder:
+                self.log_to_status("No folder selected - song database still not set.")
+                return
+
+        info = inspect_database_folder(folder)
+        self.settings['idx_folder_path'] = folder
+        self.save_config()
+        self.log_to_status(f"Song database folder set to: {folder} ({info.describe()})")
+
+        if action == ACTION_IMPORT:
+            # Operator asked to import; on_add_midi() creates the index if missing.
+            self.on_add_midi()
+            return
+
+        if info.is_usable:
+            self.try_auto_load_idx_folder()
+            return
+
+        # Nothing to load yet: create the index by importing MIDI files first.
+        reply = QMessageBox.question(
+            self, "No database in this folder",
+            f"No song index was found in:\n{folder}\n\n"
+            "Create one now and import your MIDI files?\n\n"
+            "(Or copy an existing megidx.idx + megmid into this folder, then "
+            "reopen this dialog.)",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if reply == QMessageBox.Yes:
+            self.on_add_midi()
 
     def _refuse_if_encrypted_db(self, mega, idx_path=None):
         """Encrypted (.mgd) databases are read-only for now, for safety.
@@ -3379,6 +3412,7 @@ class KaraokeApp(QWidget):
         folder_path = self.settings.get('idx_folder_path', '')
         if not folder_path or not os.path.isdir(folder_path):
             self.log_to_status("No valid IDX folder set in settings.")
+            self._maybe_prompt_for_database("no folder configured")
             return
 
         idx_path = self._find_song_index_path(folder_path)
@@ -3452,6 +3486,7 @@ class KaraokeApp(QWidget):
             else:
                 self.db_is_encrypted = False
                 self.log_to_status("No Song Index file found in folder.")
+                self._maybe_prompt_for_database("no index file in folder")
 
             if mid_path:
                 self.log_to_status(

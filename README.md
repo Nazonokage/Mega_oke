@@ -17,9 +17,34 @@ pip install -r requirements.txt
 python -m megaoke          # or double-click megaoke.pyw
 ```
 
+The `.venv` in this repo was created with `--system-site-packages`, so it works
+immediately on a machine that already has the dependencies installed. On a fresh
+machine drop that flag and run the `pip install` above.
+
 Requires `assets\` next to the repo root (`assets\icons`, `assets\index`,
 `assets\BGV`, `assets\mtv`, `assets\sounds`, `assets\fonts`, `assets\sf2`).
-The app starts without it, but you get no icons, intro, SFX or song database.
+The app starts without it, but you get no icons, intro or SFX.
+
+## First run: the song database
+
+A database is a folder containing `megidx.idx` (or `*.idx` / encrypted `*.mgd`)
+plus the binary pack `megmid`. It normally lives on its own drive, not next to
+the program.
+
+* If no folder is configured — or the configured one has no index — the app
+  shows **"Find your song database"** with three choices:
+  **Browse for folder…**, **Import MIDI files…**, or **Continue without songs**.
+* Choosing a folder that has no index offers to create one and import your MIDI
+  files (same flow as `F10`).
+* Settings → Song Database (`F9`) can change the folder later; `F10` adds songs.
+
+If the app still says "no database", check the folder with:
+
+```powershell
+python tools\db_probe.py "E:\Documents\karaoke_data\xts deluxe"
+```
+
+It prints exactly which files were picked and how many songs parse.
 
 ---
 
@@ -42,7 +67,7 @@ megaoke/
                        dotmatrix_*, marquee_overlay, changelogs
   resources/           generated Qt resources (icons, splash)
 megaoke.pyw            thin launcher (double-click / pythonw)
-tools/                 smoke test, import probe, operator voucher generator
+tools/                 smoke test, db probe, import probe, voucher generator
 tests/                 stdlib unittest suite
 docs/                  architecture + plans; docs/reference for unshipped art
 ```
@@ -64,9 +89,9 @@ tools\run_checks.cmd
 
 Runs:
 
-1. `python -m unittest discover -s tests -t .` — 81 tests: tempo maths, queue
-   semantics, voucher ledger, encoding selection, MIDI compatibility, import
-   graph/layout rules.
+1. `python -m unittest discover -s tests -t .` — 107 tests: tempo maths, queue
+   semantics, voucher ledger, encoding selection, MIDI compatibility, database
+   folder recognition, first-run dialog, media contract, import graph/layout rules.
 2. `python tools/smoke_ui.py` — builds the real `KaraokeApp` with Qt's
    `offscreen` platform and paints one frame. This is the gate that catches a
    broken `build_ui()`/`apply_settings()` chain.
