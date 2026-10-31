@@ -44,8 +44,7 @@ def is_usable() -> bool:
             if instance is None:
                 _usable = False
                 print("[VLC] libvlc cannot start: VLC's 'plugins' folder is missing or "
-                      "incomplete. Video and MP3 playback are unavailable - reinstall "
-                      "VLC, or put a complete 'vlc' folder next to the app.")
+                      "incomplete. Using native Qt audio/video and OpenCV instead.")
             else:
                 _usable = True
                 instance.release()

@@ -37,13 +37,21 @@ def video_available() -> bool:
 
 
 def video_has_audio() -> bool:
-    """Only the VLC backend can play a video's own audio track."""
-    return video_backend() == "vlc"
+    """Audible videos use VLC or native Qt; muted backgrounds use OpenCV."""
+    return vlc_usable() or qt_audio_available()
 
 
 def audio_available() -> bool:
-    """MP3/intro playback still goes through libvlc."""
-    return vlc_usable()
+    """Audio is available through VLC or the native Qt media service."""
+    return vlc_usable() or qt_audio_available()
+
+
+def qt_audio_available():
+    try:
+        from PyQt5.QtMultimedia import QMediaPlayer, QMultimedia
+        return QMediaPlayer.hasSupport("audio/mpeg") != QMultimedia.NotSupported
+    except Exception:
+        return False
 
 
 VIDEO_BG_TYPES = ("Background Video (Mixed)", "Background Video (By Folders)")
@@ -86,5 +94,5 @@ def describe() -> str:
         parts.append("video: OpenCV (silent)")
     else:
         parts.append("video: unavailable")
-    parts.append("MP3: VLC" if audio_available() else "MP3: unavailable")
+    parts.append("MP3: VLC" if vlc_usable() else ("MP3: Qt" if audio_available() else "MP3: unavailable"))
     return " | ".join(parts)

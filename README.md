@@ -100,17 +100,36 @@ licensing: anyone with the machine can read the key.
 
 ---
 
-## Video & audio backends (VLC is optional for video)
+## Video & audio backends (VLC is optional)
 
 | What | Backend | Install needed |
 |---|---|---|
 | Background video / MTV / per-song video frames | VLC if libvlc can actually start, otherwise **OpenCV** (`cv2`, already in `requirements.txt`) | **none** — video works without VLC |
-| A video's own audio track, and MP3 / intro audio | VLC 3.0.x (64-bit) | optional; the UI reports `MP3: unavailable` without it |
+| A video's own audio track, and MP3 / intro audio | VLC when usable, otherwise native Qt/Windows media | no VLC installation required; file support depends on Windows codecs |
 
 The decoder is chosen at runtime (`megaoke/media/capabilities.py`): a broken VLC
 install (e.g. a `libvlc.dll` without its `plugins` folder) is skipped instead of
 being trusted. `video_cv.py` decodes with OpenCV and is silent by design;
 background videos are muted anyway.
+
+VLC remains optional for additional codecs and left/right vocal-channel routing.
+The native Qt fallback uses stereo when channel routing is unsupported.
+
+Search, Settings, and Up next stay available at the top right. Click another
+button to switch directly without closing the current panel first. Up next has
+two playback buttons: Play/Pause and single-click Skip. F1 opens the larger
+getting-started guide, which also appears on first use. Tap Space to play/pause;
+holding Space for three seconds skips one song with a cancellable countdown.
+Letters and quick Space taps type normally in Search.
+
+Up next supports drag-and-drop reordering, ↑/↓ move buttons (Alt+Up/Down), and
+removal of the selected reservation. The next song is underlined. Successful
+reservations show a brief message with the song title. Manual Skip/Stop is blocked
+during the final ten seconds so the song and automatic queue handoff can finish;
+Play/Pause remains available. The pause badge sits below the song numbers.
+
+Session caches live outside the project in writable user storage, with fallbacks
+when Documents is protected. Test and smoke-test profiles stay in `.pir_tmp/verification`.
 
 Check whether a specific clip can be decoded:
 

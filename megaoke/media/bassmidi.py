@@ -790,8 +790,8 @@ class BassMidiDriver:
     def close_stream(self):
         """Stop and release both BASS streams + soundfont."""
         with self._lock:
-            self._free_soundfont_locked()
             self._close_streams_locked()
+            self._free_soundfont_locked()
             if self._bass_inited:
                 try:
                     self._bass.BASS_Free()

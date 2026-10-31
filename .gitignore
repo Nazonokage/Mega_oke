@@ -17,6 +17,11 @@ payload/
 .mypy_cache/
 .ruff_cache/
 .tools/
+.pir_tmp/
+mgcache_*/
+megaoke_tests_*/
+megaoke_smoke_*/
+megaoke_startup_*/
 *.log
 megaoke_settings.json
 

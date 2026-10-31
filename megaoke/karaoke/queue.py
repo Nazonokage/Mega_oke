@@ -193,6 +193,17 @@ class QueueManager:
         """
         random.shuffle(self._entries)
 
+    def reorder(self, slot_ids: List[int]) -> bool:
+        """Apply a complete order without replacing reservations or their IDs.
+
+        Reject stale orders when playback or another client changed the queue.
+        """
+        by_id = {entry.slot_id: entry for entry in self._entries}
+        if len(slot_ids) != len(by_id) or set(slot_ids) != set(by_id):
+            return False
+        self._entries = [by_id[slot_id] for slot_id in slot_ids]
+        return True
+
     def clear(self) -> None:
         """Removes all entries from the queue. Does NOT reset the slot_id counter."""
         self._entries.clear()

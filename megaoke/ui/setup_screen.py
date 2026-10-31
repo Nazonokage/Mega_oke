@@ -25,6 +25,7 @@ Signals (QObject)
     dismissed         — emitted when Discard/Exit/Esc is pressed
 """
 
+from megaoke.ui.panel_theme import PANEL_BACKGROUND, PANEL_TEXT, PLAYBACK_PANEL_HEIGHT
 from PyQt5.QtCore import QObject, QPointF, QRectF, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import (
     QBrush, QColor, QFont, QFontDatabase, QFontMetrics, QKeyEvent, QPainter, QPainterPath, QPen,
@@ -36,7 +37,7 @@ import math
 # Palette — "Neon Glass" (mirrors _C dict in ui_overlays.py)
 # ---------------------------------------------------------------------------
 
-_GLASS_FILL    = QColor(12,  14,  22, 220)
+_GLASS_FILL    = PANEL_BACKGROUND
 _GLASS_BORDER  = QColor(255, 255, 255, 28)
 _GLASS_SHINE   = QColor(255, 255, 255, 18)
 _ACCENT_A      = QColor(  0, 212, 210, 255)   # cyan
@@ -44,8 +45,8 @@ _ACCENT_B      = QColor(139,  92, 246, 255)   # violet
 _SEL_BG        = QColor( 30,  35,  60, 230)   # selected row bg
 _SEL_BG_FOCUS  = QColor( 45,  50,  90, 245)   # selected + has keyboard focus
 _TXT_PRIMARY   = QColor(240, 240, 255, 255)
-_TXT_SECONDARY = QColor(160, 165, 200, 255)
-_TXT_DIM       = QColor(100, 105, 140, 200)
+_TXT_SECONDARY = QColor('#d5dfee')
+_TXT_DIM       = QColor('#b9c9dd')
 _BTN_APPLY     = QColor( 22, 163, 120, 255)   # emerald
 _BTN_DISC      = QColor(180,  55,  55, 255)   # red
 _BTN_EXIT      = QColor( 70,  60, 130, 240)   # indigo
@@ -454,24 +455,16 @@ class SetupScreen(QObject):
         if win is None:
             return
         painter = getattr(win, 'painter', None)
+        if painter and getattr(painter, 'show_lyrics', False):
+            return
         if suppress:
             self._saved_ui_state = getattr(painter, 'ui_state', None) if painter else None
             if painter and painter.ui_state == 'IDLE':
                 painter.ui_state = 'SETUP_HIDDEN_IDLE'
-            for attr in ('video_thread', 'mtv_bgv_thread'):
-                t = getattr(win, attr, None)
-                if t and getattr(t, 'player', None):
-                    try: t.player.set_pause(1)
-                    except Exception: pass
         else:
             saved = getattr(self, '_saved_ui_state', None)
             if painter and painter.ui_state == 'SETUP_HIDDEN_IDLE':
                 painter.ui_state = saved if saved else 'IDLE'
-            for attr in ('video_thread', 'mtv_bgv_thread'):
-                t = getattr(win, attr, None)
-                if t and getattr(t, 'player', None):
-                    try: t.player.set_pause(0)
-                    except Exception: pass
 
     # ── key handler ──────────────────────────────────────────────────────────
 
@@ -764,14 +757,20 @@ class SetupScreen(QObject):
         self._SC_eff     = sc
 
         # Scrim
-        painter.fillRect(widget_rect, QColor(0, 0, 0, 170))
+        # Leave the video and lyric region visible outside the panel.
 
         # Outer box — slightly more compact than before
-        box_w = max(500.0, W * 0.80)
-        box_h = max(380.0, H * 0.82)
+        box_w = W * .90
+        compact = bool(getattr(self._host, 'show_lyrics', False))
+        box_h = H * (PLAYBACK_PANEL_HEIGHT if compact else .82)
         box_x = (W - box_w) / 2
-        box_y = (H - box_h) / 2
+        box_y = H * .10 if compact else (H - box_h) / 2
         outer = QRectF(box_x, box_y, box_w, box_h)
+        self._outer_rect = outer
+        if compact:
+            title_h = min(title_h, box_h * .115)
+            row_h = min(row_h, max(16, (box_h-title_h-60)/8))
+            self._ROW_H_eff = row_h
 
         self._draw_glass_panel(painter, outer)
 
@@ -1017,7 +1016,7 @@ class SetupScreen(QObject):
         clip_fill.addRect(rect.x(), rect.y() + rect.height() / 2,
                           rect.width(), rect.height() / 2)
         top_path = top_path.united(clip_fill)
-        painter.fillPath(top_path, QBrush(QColor(10, 8, 25, 200)))
+        painter.fillPath(top_path, QBrush(QColor(10, 8, 25, 80)))
 
         # Cyan→violet top stripe (3px, same as search panel)
         stripe_h = 3.0
@@ -1095,7 +1094,7 @@ class SetupScreen(QObject):
         bar_w   = max(4.0, 5.0 * sc)
 
         # Row height: fixed per row, not stretched across the whole panel height
-        row_h   = max(44.0, min(64.0, lbl_sz * 3.2))
+        row_h   = min(max(20.0, rect.height()/max(1,n)), max(44.0, min(64.0, lbl_sz * 3.2)))
 
         for i, (name, _) in enumerate(SECTIONS):
             r = QRectF(rect.x(), rect.y() + i * row_h, rect.width(), row_h)
@@ -1154,7 +1153,7 @@ class SetupScreen(QObject):
         # Panel background — matches search panel glass
         panel_path = QPainterPath()
         panel_path.addRoundedRect(rect, 12, 12)
-        painter.fillPath(panel_path, QBrush(QColor(10, 12, 22, 218)))
+        painter.fillPath(panel_path, QBrush(QColor(10, 12, 22, 35)))
         # Gradient border (cyan→violet, like search panel)
         border_grad = QLinearGradient(rect.x(), rect.y(), rect.right(), rect.y())
         border_grad.setColorAt(0.0, QColor(139, 92, 246, 0))
@@ -1192,7 +1191,10 @@ class SetupScreen(QObject):
         row_h_eff = getattr(self, '_ROW_H_eff', self._ROW_H)
         list_y    = rect.y() + hdr_h + 6
         list_h    = rect.height() - hdr_h - 6
-        vis_rows  = max(1, int(list_h / row_h_eff))
+        if getattr(self._host, 'show_lyrics', False):
+            row_h_eff = min(row_h_eff, max(24.0, list_h / min(8, len(options))))
+            self._ROW_H_eff = row_h_eff
+        vis_rows  = max(1, int((list_h + .001) / row_h_eff))
 
         # Clamp scroll so selected row is always visible
         self._clamp_scroll_eff(options, vis_rows)
@@ -1510,49 +1512,7 @@ class SetupScreen(QObject):
             painter.drawText(hint_r, Qt.AlignVCenter | Qt.AlignCenter,
                              "‹ › select  ↵ confirm  Esc cancel")
 
-    def _draw_buttons(self, painter: QPainter, outer: QRectF, btn_y: float,
-                      btn_w: float = 130.0, btn_h: float = 38.0,
-                      pad: float = 10.0, sc: float = 1.0):
-        btn_gap = max(8.0, 12.0 * sc)
-        total   = btn_w * 3 + btn_gap * 2
-        bx      = outer.x() + (outer.width() - total) / 2
-        fnt_sz  = max(12, int(14.0 * sc))
 
-        for idx, (label, col, attr) in enumerate([
-            ("✔  Apply",   _BTN_APPLY, "_btn_apply"),
-            ("✕  Discard", _BTN_DISC,  "_btn_discard"),
-            ("✕  Exit",    _BTN_EXIT,  "_btn_exit"),
-        ]):
-            r = QRectF(bx + idx * (btn_w + btn_gap), btn_y, btn_w, btn_h)
-            setattr(self, attr, r)
-
-            bp = QPainterPath(); bp.addRoundedRect(r, 10, 10)
-
-            # Gradient fill — same glass-button style as search popup buttons
-            bg = QLinearGradient(r.x(), r.y(), r.x(), r.bottom())
-            bg.setColorAt(0.0, col.lighter(120))
-            bg.setColorAt(0.5, col)
-            bg.setColorAt(1.0, col.darker(110))
-            painter.fillPath(bp, QBrush(bg))
-
-            # Top shine strip inside button
-            shine_h = btn_h * 0.38
-            shine = QLinearGradient(r.x(), r.y(), r.x(), r.y() + shine_h)
-            shine.setColorAt(0.0, QColor(255, 255, 255, 55))
-            shine.setColorAt(1.0, QColor(255, 255, 255, 0))
-            painter.save()
-            painter.setClipPath(bp)
-            painter.fillRect(QRectF(r.x(), r.y(), r.width(), shine_h), QBrush(shine))
-            painter.restore()
-
-            # Border
-            painter.setPen(QPen(QColor(255, 255, 255, 70), 1.0))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawPath(bp)
-
-            painter.setFont(QFont(_FONT_UI, fnt_sz, QFont.Bold))
-            painter.setPen(QColor(255, 255, 255, 235))
-            painter.drawText(r, Qt.AlignCenter, label)
 
     # ── scroll helpers ───────────────────────────────────────────────────────
 
@@ -1748,12 +1708,16 @@ class SetupScreen(QObject):
             except Exception:
                 draft['outline_base_color'] = '#000000'
         else:
-            draft.setdefault('outline_base_mode', 'preset')
+            if 'outline_base_color' in draft:
+                draft.setdefault('outline_base_mode', 'preset')
 
+        if all(win.settings.get(k) == v for k, v in draft.items()):
+            return
         for k, v in draft.items():
             win.settings[k] = v
         win.apply_settings()
         win.save_config()
+        self._original = copy.deepcopy(self._draft)
 
     @property
     def draft(self) -> dict:
@@ -1793,16 +1757,13 @@ def install_setup_screen(painter_widget, main_window) -> "SetupScreen":
     sc = QShortcut(QKeySequence("Ctrl+S"), main_window)
 
     def _toggle():
+        navigate = getattr(main_window, '_mouse_open_settings', None)
+        if navigate is not None:
+            navigate()
+            return
         if screen.is_visible():
             screen._do_exit()
         else:
-            # Block opening setup while a song is playing
-            try:
-                ui_state = getattr(getattr(main_window, 'painter', None), 'ui_state', 'IDLE')
-                if ui_state == 'PLAYING':
-                    return
-            except Exception:
-                pass
             screen.load_settings(main_window.settings)
             # Fetch fresh MIDI names (including BASSMIDI virtual ports) every time we open
             try:
@@ -1880,7 +1841,13 @@ def _patch_painter_events(widget, screen: "SetupScreen", main_window=None):
 
     def new_event_filter(obj, event):
         from PyQt5.QtCore import QEvent
-        if screen.is_visible():
+        from PyQt5.QtWidgets import QWidget
+        controls = getattr(main_window, 'mouse_controls', None)
+        if controls is not None and isinstance(obj, QWidget) and (obj is controls or controls.isAncestorOf(obj)):
+            # Navigation buttons stay clickable while setup handles other input.
+            return _orig_ef(obj, event)
+        if screen.is_visible() and isinstance(obj, QWidget) and obj in (
+                widget, main_window, getattr(main_window, 'overlay_container', None)):
             if event.type() == QEvent.MouseButtonPress:
                 try:
                     gp = obj.mapToGlobal(event.pos())

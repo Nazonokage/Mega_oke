@@ -290,6 +290,9 @@ class RemoteThread(QThread):
     def run(self):
         self.worker.start_server()
 
-    def stop(self):
+    def request_stop(self):
         self.worker.stop()
+
+    def stop(self):
+        self.request_stop()
         self.wait()

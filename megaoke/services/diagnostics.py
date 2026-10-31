@@ -19,6 +19,25 @@ from megaoke.resources import resources_rc
 from megaoke.core.licensing import LicenseManager
 
 
+_native_fault_file = None
+
+
+def enable_native_crash_log():
+    """Keep a native fault traceback available for intermittent driver crashes."""
+    global _native_fault_file
+    if _native_fault_file is not None:
+        return
+    import faulthandler
+    try:
+        directory = os.path.dirname(app_logger.file_path)
+        if not directory:
+            return
+        _native_fault_file = open(os.path.join(directory, 'megaoke_native_fault.log'), 'a', encoding='utf-8')
+        faulthandler.enable(file=_native_fault_file, all_threads=True)
+    except OSError:
+        _native_fault_file = None
+
+
 # ===========================================================================
 # GLOBAL APP LOGGER
 # ===========================================================================
@@ -720,7 +739,8 @@ class DiagnosticDialog(QDialog):
 # ===========================================================================
 
 CRASH_REPORT_EMAIL = "megaokedev@gmail.com"
-APP_VERSION        = "MegaOke 24.1.67 STABLE"
+from megaoke import __version__
+APP_VERSION        = f"MegaOke {__version__}"
 
 # Internal flag so we never nest two crash dialogs
 _crash_dialog_active = False

@@ -36,7 +36,9 @@ def create_video_worker(video_path, loop=True, max_height=0, mute=True,
     from megaoke.media.video_cv import CvVideoWorker
 
     if not mute:
-        print("[Video] OpenCV backend cannot play audio; video will be silent.")
+        from megaoke.media.qt_media import QtVideoWorker
+        return QtVideoWorker(video_path, loop=loop, max_height=max_height,
+                             mute=mute, audio_channel=audio_channel, volume=volume)
     return CvVideoWorker(video_path, loop=loop, max_height=max_height,
                          mute=mute, audio_channel=audio_channel,
                          volume=volume)

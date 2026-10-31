@@ -12,7 +12,11 @@ import os
 import shutil
 import tempfile
 
+_verification_root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.pir_tmp', 'verification')
+os.makedirs(_verification_root, exist_ok=True)
+tempfile.tempdir = _verification_root
 _PROFILE = tempfile.mkdtemp(prefix="megaoke_tests_")
+os.environ['MEGAOKE_CACHE_ROOT'] = os.path.join(_PROFILE, 'cache')
 os.environ["USERPROFILE"] = _PROFILE
 os.environ["HOME"] = _PROFILE
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

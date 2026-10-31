@@ -1348,7 +1348,7 @@ class ProjectorSearchPanel(_QWidget):
         self.search_box.setToolTip(
             "Letters only - numbers go to the song code, vouchers have their own box.\n"
             "Enter = Reserve   •   Shift+Enter = 1st   •   Ctrl+Enter = Play now\n"
-            "↑/↓ = move selection   •   Esc = clear")
+            "↑/↓ = move selection   •   Esc = close search")
         self.search_box.installEventFilter(self)
         v.addWidget(self.search_box)
 
@@ -1591,7 +1591,12 @@ class ProjectorSearchPanel(_QWidget):
                     self.table.scrollToItem(self.table.item(row, 0))
                 return True
             if k == _Qt.Key_Escape:
-                self.search_box.clear()
+                remote = self.window()
+                if hasattr(remote, 'set_search_panel_visible'):
+                    remote.set_search_panel_visible(False)
+                    remote.setFocus()
+                else:
+                    self.hide()
                 return True
         return super().eventFilter(obj, ev)
 
@@ -2722,8 +2727,14 @@ class RemoteControlWindow(QWidget):
                 self._lyric_orig_style = None
 
     def keyPressEvent(self, event: QKeyEvent):
-        if event.key() == Qt.Key_Escape and self.isFullScreen():
-            self._exit_fullscreen()
+        if event.key() == Qt.Key_Escape:
+            if self.isFullScreen():
+                self._exit_fullscreen()
+            elif self._search_panel_open:
+                self.set_search_panel_visible(False)
+                self.setFocus()
+            else:
+                self.close()
             event.accept()
             return
         # Voucher key (default Ctrl+V): jump to the voucher box in this window
@@ -2766,7 +2777,7 @@ class RemoteControlWindow(QWidget):
     _LIT_MS = 180
     # (key-binding id in the main app, remote button id)
     _KEY_ACTION_BTNS = (
-        ("key_reserve", "RESERVE"), ("key_next", "NEXT"), ("key_stop", "STOP"),
+        ("key_reserve", "RESERVE"),
         ("key_playback_mode", "REPEAT"), ("key_transpose_up", "KEY_UP"),
         ("key_transpose_down", "KEY_DOWN"), ("key_volume_up", "VOL_UP"),
         ("key_volume_down", "VOL_DOWN"), ("key_tempo_up", "TEMPO_UP"),
@@ -9328,9 +9339,7 @@ class SettingsDialog(QDialog):
             'metadata_bg_path': self.meta_bg_path_edit.text(),
             'metadata_bg_type': self.meta_bg_mode_combo.currentText(),
             
-            'key_reserve': self.current_settings.get('key_reserve', 'R'),
-            'key_next': self.current_settings.get('key_next', 'N'),
-            'key_stop': self.current_settings.get('key_stop', 'S'),
+            'key_reserve': self.current_settings.get('key_reserve', 'Enter'),
 
             'midi_fadeout_enabled': self.midi_fadeout_check.isChecked(),
             'midi_transpose': transpose_val,

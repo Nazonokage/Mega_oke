@@ -31,7 +31,15 @@ MegaOke is a **coin-operated / commercial karaoke player for Windows**, not a to
 
 ---
 
-## 2. Repo snapshot (facts)
+## 2. Current repository and historical snapshot
+
+The earlier inventory below describes the original flat source tree. The current
+repository has a `megaoke/` package, Git, `requirements.txt`, `assets/`, `tests/`,
+and verification tools under `tools/`. Native Qt handles audio and audible video
+when VLC is unavailable; OpenCV handles muted backgrounds. The latest behavior,
+cleanup decisions, and validation are recorded in [docs/REFACTOR_AUDIT.md](docs/REFACTOR_AUDIT.md).
+
+Historical inventory, retained for packaging context:
 
 | Fact | Value |
 |---|---|

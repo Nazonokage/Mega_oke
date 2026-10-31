@@ -1,7 +1,7 @@
 import shutil
 import sys
 import os
-os.environ['QT_MULTIMEDIA_PREFERRED_PLUGINS'] = 'windowsmediafoundation'
+
 import time
 import random
 import tempfile
@@ -64,6 +64,9 @@ from megaoke.ui.dialogs import (
 from megaoke.ui.painter import VanbascoPainter
 from typing import Dict, List, Optional
 from megaoke.ui.setup_screen import install_setup_screen
+from megaoke.ui.playback_controls import PlaybackControls
+from megaoke.core.session_cache import create_session_cache
+from PyQt5.QtCore import QCoreApplication, QThread
 from megaoke.core.licensing import LicenseManager
 from megaoke.ui.dialogs import ActivationDialog
 
@@ -522,10 +525,26 @@ class SongLoaderWorker(QThread):
             traceback.print_exc()
             self.load_error.emit(str(e))
 
+
+ENTER_OPEN_SEARCH = 'search'
+ENTER_PLAY_CODE = 'play'
+ENTER_RESERVE_CODE = 'reserve'
+ENTER_RESUME = 'resume'
+
+def enter_action(has_code, search_active, paused, playing):
+    if search_active:
+        return ''
+    if paused and playing and not has_code:
+        return ENTER_RESUME
+    if has_code:
+        return ENTER_RESERVE_CODE if playing else ENTER_PLAY_CODE
+    return ENTER_OPEN_SEARCH
+
 class SoundBank:
     def __init__(self, numbersound_path=""):
         # Changed from pool to single player to prevent overlap
-        self.player = QMediaPlayer()
+        self.player = None
+        self.release_pending = False
 
         self.media_cache = {}
 
@@ -546,12 +565,32 @@ class SoundBank:
                     self.media_cache[str(i)] = QMediaContent(QUrl.fromLocalFile(final_p))
 
     def play_digit(self, digit):
-        if digit in self.media_cache:
+        if digit in self.media_cache and not getattr(self, '_release_requested', False):
+            if self.player is None:
+                self.player = QMediaPlayer(QCoreApplication.instance())
             # Stop any currently playing sound immediately
             self.player.stop()
 
             self.player.setMedia(self.media_cache[digit])
             self.player.play()
+
+    def stop(self):
+        if self.player is not None and not getattr(self, '_release_requested', False):
+            self.player.stop()
+
+    def release(self):
+        if self.player is None or getattr(self, '_release_requested', False):
+            return
+        self._release_requested = True
+        self.release_pending = True
+        self.player.destroyed.connect(self._released)
+        self.player.blockSignals(True)
+        self.player.stop()
+        self.player.deleteLater()
+
+    def _released(self):
+        self.release_pending = False
+        self.player = None
 
 class KaraokeApp(QWidget):
     # ----------------------------------------------------------------------
@@ -569,8 +608,6 @@ class KaraokeApp(QWidget):
     # Shortcuts" reference table in the Key Shortcuts dialog.
     KEY_BINDING_ACTIONS = [
         {"id": "key_reserve", "label": "Play / Pause / Reserve Song", "default": "Enter"},
-        {"id": "key_next", "label": "Next Song", "default": "N"},
-        {"id": "key_stop", "label": "Stop Song", "default": "S"},
         {"id": "key_playback_mode", "label": "Toggle Playback Mode", "default": "R"},
         {"id": "key_transpose_up", "label": "Transpose Key Up", "default": "I"},
         {"id": "key_transpose_down", "label": "Transpose Key Down", "default": "K"},
@@ -606,6 +643,8 @@ class KaraokeApp(QWidget):
         time Settings is closed with changes, so rebinds take effect
         immediately without restarting the app.
         """
+        if self.settings.get('key_open_menu') == 'F1':
+            self.settings['key_open_menu'] = 'Ctrl+F'
         self.key_bindings = {}
         for action in self.KEY_BINDING_ACTIONS:
             action_id = action["id"]
@@ -659,7 +698,7 @@ class KaraokeApp(QWidget):
         self.setPalette(_palette)
 
         self.midi_path = None
-        self.session_temp_dir = tempfile.mkdtemp(prefix="mgcache_")
+        self.session_temp_dir = create_session_cache()
         if sys.platform == 'win32':
             try:
                 # 0x02 is the attribute for 'Hidden'
@@ -918,6 +957,8 @@ class KaraokeApp(QWidget):
 
         # Setup Screen (Ctrl+S) — must come last so self.painter is fully built
         self.setup_screen = install_setup_screen(self.painter, self)
+        self.painter.setup_requested.disconnect()
+        self.painter.setup_requested.connect(self._mouse_open_settings)
 
         # --- REMOTE UPGRADE: ACTION REGISTRY WIRING ---
         remote_action_registry.register_handler(remote_actions.ACTION_VOL_UP, lambda app, p: app.on_volume_up())
@@ -1109,6 +1150,7 @@ class KaraokeApp(QWidget):
         self.broadcast_remote_state()
 
         self.log_to_status(f"Reserved: {queue_code}{self._ticket_log_suffix()}")
+        self.mouse_controls.notify_song_added(song.get('name', queue_code), song.get('artistName', ''))
         log_queue_add(
             f"[{len(self.song_queue)}] {queue_code} — {song.get('name', '?')} / {song.get('artistName', '?')}")
 
@@ -1696,6 +1738,10 @@ class KaraokeApp(QWidget):
         if not hasattr(self, '_midi_fade_done_callbacks'):
             self._midi_fade_done_callbacks = []
         reaper = threading.Thread(target=_reaper, daemon=True, name="MidiReaper")
+        self._midi_reapers = [t for t in getattr(self, '_midi_reapers', []) if t.is_alive()]
+        self._midi_reapers.append(reaper)
+        self._retired_midi = [t for t in getattr(self, '_retired_midi', []) if t.is_alive()]
+        self._retired_midi.append(thread_to_kill)
         reaper.start()
 
     def _after_midi_fade(self, callback, fallback_ms=700):
@@ -1852,7 +1898,7 @@ class KaraokeApp(QWidget):
             'metadata_info_glow': False, 'metadata_info_glow_strength': 4,
             'metadata_info_outline_color': "#000000", 'metadata_info_outline_thickness': 4,
             'metadata_bg_path': '',
-            'key_reserve': 'Enter', 'key_next': 'N', 'key_stop': 'S',
+            'key_reserve': 'Enter',
             'key_playback_mode': 'R', 'key_transpose_up': 'I', 'key_transpose_down': 'K',
             'key_melody': 'F2', 'key_voucher': 'Ctrl+V', 'key_ticket_next': 'Ctrl+T', 'key_hide_buttons': 'F4', 'key_cancel': 'C',
             'key_left': 'Left', 'key_right': 'Right', 'key_open_menu': 'F1',
@@ -1867,6 +1913,7 @@ class KaraokeApp(QWidget):
             'melody_channel': 0, 'melody_level': 5,
             'song_menu_font_string': "Arial,14,-1,5,50,0,0,0,0,0",
             'startup_behavior': 'Maximized',
+            'startup_sound_enabled': True,
             'song_outline_color': '#000000', 'song_code_outline_color': '#000000',
             'song_title_outline_color': '#000000', 'queue_list_outline_color': '#000000',
             'current_title_outline_color': '#000000',
@@ -2236,6 +2283,8 @@ class KaraokeApp(QWidget):
         self.music_box_timer.start()
 
     def trigger_music_box(self):
+        if getattr(self, '_closing', False):
+            return
         """Fire only when the app is truly idle (no song playing)."""
         if self.painter.ui_state != 'IDLE':
             # A real song is playing — restore the full configured interval and wait
@@ -2410,6 +2459,8 @@ class KaraokeApp(QWidget):
         self._rearm_music_box()
 
     def _rearm_music_box(self):
+        if getattr(self, '_closing', False):
+            return
         """Rearm the music box after a song finishes.
 
         After a song completes naturally, we play the next one after a short
@@ -2466,70 +2517,168 @@ class KaraokeApp(QWidget):
                 f"Music Box rearmed after user interrupt — next trigger in {interval_min} min."
             )
 
-    def _on_music_box_finished(self, status):
-        # Legacy compatibility stub — _rearm_music_box handles rearming now
-        pass
 
-    def closeEvent(self, event):
-        self.on_stop(reset_ui=False)
 
-        # Remote Thread
-        if self.remote_thread:
-            self.remote_thread.stop()
-            self.remote_thread.wait()
-        #
-
-        # Clean cleanup of Video Worker
-        if self.video_thread:
+    def _retain_worker(self, worker):
+        retained = []
+        for old in getattr(self, '_retired_workers', []):
             try:
-                # Disconnect signals to prevent updates during teardown
-                self.video_thread.frame_ready.disconnect()
-                self.video_thread.finished.disconnect()
-            except:
+                if old.isRunning():
+                    retained.append(old)
+            except RuntimeError:
                 pass
+        if worker not in retained:
+            retained.append(worker)
+        self._retired_workers = retained
 
-            self.video_thread.stop()
-            self.video_thread.wait(1000)  # Wait max 1 second
-            self.video_thread.deleteLater()
-            self.video_thread = None
-
-        # Clean cleanup of Camera Worker
-        if self.camera_thread:
+    def _begin_shutdown(self):
+        if getattr(self, '_closing', False):
+            return
+        self._closing = True
+        self._keyboard_hold = None
+        self.painter.skip_hold_remaining = 0
+        self.setEnabled(False)
+        self._ipc_running = False
+        self._shutdown_workers = []
+        self._shutdown_midi = []
+        self._shutdown_players = []
+        for timer in self.findChildren(QTimer):
+            timer.stop()
+        for name in ('timer', 'idle_cycle_timer', 'music_box_timer', '_music_box_poll_timer',
+                     'score_animation_timer', 'mouse_controls_timer'):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                timer.stop()
+        for host, name in ((self.painter, 'bg_timer'), (getattr(self, 'setup_screen', None), '_blink_timer')):
+            timer = getattr(host, name, None)
+            if timer is not None:
+                timer.stop()
+        controls = getattr(self, 'mouse_controls', None)
+        if controls is not None:
+            controls.panel.hide()
+        workers = list(getattr(self, '_retired_workers', []))
+        for name in ('video_thread', 'mtv_bgv_thread', 'camera_thread', 'search_worker',
+                     'projector_search_worker', 'remote_thread', '_song_loader'):
+            worker = getattr(self, name, None)
+            if worker is not None and worker not in workers:
+                workers.append(worker)
+        for worker in workers:
             try:
-                self.camera_thread.frame_ready.disconnect()
-            except Exception:
+                if hasattr(worker, 'request_stop'):
+                    worker.request_stop()
+                elif hasattr(worker, 'stop'):
+                    worker.stop()
+                else:
+                    worker.requestInterruption()
+                    worker.quit()
+                if hasattr(worker, 'release'):
+                    worker.release()
+                self._shutdown_workers.append(worker)
+            except RuntimeError:
                 pass
-            try:
-                self.camera_thread.opened.disconnect()
-            except Exception:
-                pass
-            self.camera_thread.stop()
-            self.camera_thread.wait(1500)
-            self.camera_thread.deleteLater()
-            self.camera_thread = None
-
-        if self.search_worker:
-            try:
-                self.search_worker.stop()
-            except Exception:
-                pass
-        if self.projector_search_worker:
-            try:
-                self.projector_search_worker.stop()
-            except Exception:
-                pass
-
+        midi = list(getattr(self, '_retired_midi', []))
+        midi.extend(getattr(self, '_midi_reapers', []))
+        for name in ('player_thread', 'music_box_midi_thread'):
+            worker = getattr(self, name, None)
+            if worker is not None and worker not in midi:
+                worker.stop()
+                midi.append(worker)
+        sfx = getattr(self, 'midi_sfx', None)
+        if sfx is not None:
+            worker = getattr(sfx, '_thread', None)
+            if worker is not None and worker not in midi:
+                midi.append(worker)
+            watchers = getattr(sfx, '_watchers', [])
+            if isinstance(watchers, list):
+                midi.extend(watchers)
+            sfx.stop()
+        self._shutdown_midi = midi
+        for name in ('intro_player', 'mp3_player', 'music_box_player', 'sound_bank', 'sfx_player'):
+            player = getattr(self, name, None)
+            if player is not None:
+                player.stop()
+                if hasattr(player, 'release'):
+                    player.release()
+                self._shutdown_players.append(player)
         self.save_config()
         self.save_rankings()
 
-        if hasattr(self, 'session_temp_dir') and os.path.exists(self.session_temp_dir):
+    def _shutdown_pending(self):
+        from PyQt5 import sip
+        from PyQt5.QtCore import QObject
+        for worker in self._shutdown_workers:
             try:
-                # Forcefully delete the entire random folder and all contents
-                shutil.rmtree(self.session_temp_dir)
-            except Exception as e:
-                print(f"Cleanup error: {e}")
+                if worker.isRunning():
+                    return True
+            except RuntimeError:
+                pass
+        for worker in self._shutdown_midi:
+            if worker.is_alive():
+                return True
+        players = list(getattr(self, '_shutdown_players', []))
+        players.extend(self._shutdown_workers)
+        for name in ('sound_bank', 'sfx_player', 'intro_player', 'mp3_player'):
+            player = getattr(self, name, None)
+            if player is not None and player not in players:
+                players.append(player)
+        for player in players:
+            if isinstance(player, QObject) and sip.isdeleted(player):
+                continue
+            if getattr(player, 'release_pending', False) is True:
+                native = getattr(player, 'player', None)
+                if native is None:
+                    native = getattr(player, '_player', None)
+                if native is not None and sip.isdeleted(native):
+                    player._released()
+                else:
+                    return True
+        ipc = getattr(self, '_ipc_thread', None)
+        return bool(ipc is not None and ipc.is_alive())
 
-        super().closeEvent(event)
+    def _finish_shutdown(self):
+        if getattr(self, '_shutdown_complete', False):
+            return
+        # No MIDI thread or SFX watcher can access the synth after this point.
+        from megaoke.media import bassmidi
+        driver = getattr(bassmidi, 'bassmidi_driver', None)
+        if driver is not None:
+            driver.close_stream()
+        directory = getattr(self, 'session_temp_dir', None)
+        if directory and os.path.isdir(directory):
+            shutil.rmtree(directory, ignore_errors=True)
+        self._shutdown_complete = True
+
+    def _poll_shutdown(self):
+        if self._shutdown_pending():
+            QTimer.singleShot(25, self._poll_shutdown)
+            return
+        self._finish_shutdown()
+        self.close()
+
+    def closeEvent(self, event):
+        if getattr(self, '_shutdown_complete', False):
+            event.accept()
+            return
+        event.ignore()
+        self._begin_shutdown()
+        QTimer.singleShot(0, self._poll_shutdown)
+
+    def shutdown(self):
+        self._begin_shutdown()
+        for worker in self._shutdown_workers:
+            try:
+                worker.wait()
+            except RuntimeError:
+                pass
+        for worker in self._shutdown_midi:
+            if worker is not threading.current_thread():
+                worker.join()
+        ipc = getattr(self, '_ipc_thread', None)
+        if ipc is not None and ipc is not threading.current_thread():
+            ipc.join()
+        # Deferred native deletion must finish before QApplication destruction.
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        self._finish_shutdown()
 
     def build_ui(self):
         stack_layout = QStackedLayout()
@@ -2539,12 +2688,13 @@ class KaraokeApp(QWidget):
         self.painter.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.painter.setFocusPolicy(Qt.NoFocus)
         self.painter.song_action_requested.connect(self._on_touch_song_action)
+        self.painter.search_row_selected.connect(self._on_search_row_selected)
         self.painter.clear_ranking_requested.connect(self._on_clear_ranking)
         # NOTE: setup_requested (gear icon) is wired to k_setup's SetupScreen
         # toggle inside install_setup_screen() (see k_setup.py). Do NOT also
         # connect it to on_open_settings here — that made the gear icon open
         # BOTH the SettingsDialog and the k_setup screen at the same time.
-        self.painter.search_requested.connect(self.toggle_search)
+        self.painter.search_requested.connect(self._mouse_open_search)
         stack_layout.addWidget(self.painter)
 
         # Coin/credit counter — always visible, independent of the dev
@@ -2640,7 +2790,7 @@ class KaraokeApp(QWidget):
 
         self.settings_btn = QPushButton(
             self.style().standardIcon(QStyle.SP_FileDialogDetailedView), "Settings")
-        self.settings_btn.clicked.connect(self.on_open_settings)
+        self.settings_btn.clicked.connect(self._mouse_open_settings)
         toprow.addWidget(self.settings_btn)
 
         self.about_btn = QPushButton(
@@ -2705,6 +2855,21 @@ class KaraokeApp(QWidget):
 
         stack_layout.addWidget(self.overlay_container)
         self.setLayout(stack_layout)
+
+        self.mouse_controls = PlaybackControls(self.overlay_container)
+        self.painter.external_navigation = True
+        self.mouse_controls.search_requested.connect(self._mouse_open_search)
+        self.mouse_controls.settings_requested.connect(self._mouse_open_settings)
+        self.mouse_controls.queue_opening.connect(self._mouse_open_queue)
+        self.mouse_controls.pause_requested.connect(self.on_play_pause)
+        self.mouse_controls.next_requested.connect(self._on_next_with_fadeout)
+        self.mouse_controls.queue_reordered.connect(self._reorder_upcoming_songs)
+        self.mouse_controls.remove_requested.connect(self._remove_upcoming_song)
+        self.mouse_controls.position()
+        self.mouse_controls.show()
+        self.mouse_controls_timer = QTimer(self)
+        self.mouse_controls_timer.timeout.connect(self._refresh_mouse_playback)
+        self.mouse_controls_timer.start(200)
 
         # Forward mouse clicks from the overlay_container to the painter
         # when search is active (overlay_container sits on top in StackAll mode)
@@ -2931,6 +3096,8 @@ class KaraokeApp(QWidget):
             self.log_to_status(f"Drop play error: {e}")
 
     def resizeEvent(self, event: QResizeEvent):
+        if hasattr(self, 'mouse_controls'):
+            self.mouse_controls.position()
         if self.fullscreen_btn:
             is_full = self.isFullScreen()
             if self.fullscreen_btn.isChecked() != is_full:
@@ -2977,13 +3144,26 @@ class KaraokeApp(QWidget):
                                 f"Could not open Diagnostics dialog:\n{e}")
 
     def show_shortcut_guide(self):
-        """F1 — in-app keyboard shortcut reference (built from live bindings)."""
         from megaoke.ui.help_dialog import ShortcutGuideDialog
-
-        dialog = ShortcutGuideDialog.show_guide(self, self.KEY_BINDING_ACTIONS,
-                                                self.key_bindings)
-        self._help_dialog = dialog  # keep a reference alive
+        existing = getattr(self, '_shortcut_guide', None)
+        if existing is not None and existing.isVisible():
+            existing.raise_()
+            existing.activateWindow()
+            return existing
+        dialog = ShortcutGuideDialog.show_guide(self, self.KEY_BINDING_ACTIONS, self.key_bindings)
+        self._shortcut_guide = dialog
+        def dismissed(_result):
+            if not self.settings.get('welcome_guide_seen', False):
+                self.settings['welcome_guide_seen'] = True
+                self.save_config()
+            if hasattr(self, 'maybe_prompt_for_database'):
+                QTimer.singleShot(100, self.maybe_prompt_for_database)
+        dialog.finished.connect(dismissed)
         return dialog
+
+    def _maybe_show_welcome_guide(self):
+        if self.isVisible() and not self.settings.get('welcome_guide_seen', False):
+            self.show_shortcut_guide()
 
     def on_open_settings(self):
         old_midi_device = self.settings.get('midi_device', 'Default')
@@ -3000,6 +3180,7 @@ class KaraokeApp(QWidget):
             self.update_transpose_display()
 
             ns_path = self.settings.get('numbersound_path', '')
+            self.sound_bank.release()
             self.sound_bank = SoundBank(ns_path)
             self.apply_settings()
             self.save_config()
@@ -3025,6 +3206,126 @@ class KaraokeApp(QWidget):
                         f"Device changed: '{old_midi_device}' → '{new_midi_device}' (live switch)")
                     threading.Thread(target=self.player_thread.switch_output_port,
                                      args=(new_midi_device,), daemon=True).start()
+
+    BACKGROUND_SETTING_KEYS = (
+        'bg_type', 'background_images', 'bg_slideshow', 'bg_slideshow_interval',
+        'bg_display_mode', 'background_videos', 'bg_video_random',
+        'background_video_folders', 'bg_video_continuous_play', 'video_resolution',
+        'aspect_ratio', 'camera_device_index', 'camera_resolution',
+        'enable_sexy_bgv', 'bgv_auto_switch_done', 'background_color',
+    )
+
+    def _apply_background_settings(self):
+        import copy
+        state = {k: copy.deepcopy(self.settings.get(k)) for k in self.BACKGROUND_SETTING_KEYS}
+        if state == getattr(self, '_background_settings_snapshot', None):
+            return
+        # If BGV folders are configured but "Background Type" is still the inert
+        # default, turn video on once and record it (see capabilities docstring).
+        from megaoke.media.capabilities import should_auto_enable_video
+
+        if should_auto_enable_video(
+                self.settings.get('bg_type', 'Solid Color'),
+                self.settings.get('background_video_folders'),
+                self.settings.get('bgv_auto_switch_done', False),
+                video_available()):
+            self.settings['bg_type'] = 'Background Video (Mixed)'
+            self.settings['bgv_auto_switch_done'] = True
+            self.save_config()
+            self.log_to_status(
+                "Background Type was 'Solid Color'; switched to 'Background Video (Mixed)' "
+                "because video folders are configured.")
+
+        self.painter.bg_type = self.settings.get('bg_type', 'Solid Color')
+        if self.painter.bg_type in ("Background Video (Mixed)",
+                                    "Background Video (By Folders)") and not video_available():
+            self.painter.bg_type = "Solid Color"
+            # No decoder: keep the fallback black (a light background reads as
+            # "the app is broken / white screen" on a TV).
+            self.painter.background_color = QColor("#000000")
+        if self.painter.bg_type == "Camera" and not HAVE_CV2:
+            self.painter.bg_type = "Solid Color"
+            self.painter.background_color = QColor("#000000")
+
+        bg_paths = self.settings.get('background_images', []) or []
+        bg_slideshow = bool(self.settings.get('bg_slideshow', False))
+        bg_interval = int(self.settings.get('bg_slideshow_interval', 5))
+        bg_display_mode = self.settings.get('bg_display_mode', 'Fill')
+        self.painter.set_background_images(bg_paths, bg_slideshow, bg_interval,
+                                           bg_display_mode)
+
+        bg_video_paths = self.settings.get('background_videos', []) or []
+        bg_video_random = bool(self.settings.get('bg_video_random', True))
+        bg_video_folders = self.settings.get('background_video_folders', []) or []
+        # Safety filter: hide folders whose names indicate adult/explicit
+        # content (sexy, adult, macho, porn, bold) unless the user has
+        # explicitly enabled "Sexy Background Video" in Settings.
+        bg_video_folders = filter_adult_bg_folders(bg_video_folders, self.settings)
+        self.painter.bg_video_folders = bg_video_folders
+        if not hasattr(self.painter, 'bg_video_current_folder_index'):
+            self.painter.bg_video_current_folder_index = 0
+
+        # AUTO (Mixed) mode: merge individually-added files + all files from every
+        # configured folder into one flat pool so random pick works across all clips.
+        _video_exts = ('.mp4', '.mkv', '.avi', '.mov', '.mpg', '.vob', '.webm', '.plf',
+                       '.mpeg')
+        combined_paths = list(bg_video_paths)
+        for folder in bg_video_folders:
+            if folder and os.path.isdir(folder):
+                try:
+                    for f in os.listdir(folder):
+                        if os.path.splitext(f)[1].lower() in _video_exts:
+                            full = os.path.join(folder, f)
+                            if full not in combined_paths:
+                                combined_paths.append(full)
+                except Exception:
+                    pass
+        self.painter.set_background_videos(combined_paths, bg_video_random, bg_display_mode)
+
+        self.bg_video_continuous_play = bool(
+            self.settings.get('bg_video_continuous_play', True))
+
+        res_key = self.settings.get('video_resolution', '720p')
+        max_height = RESOLUTION_PRESETS.get(res_key, 720)
+        self.painter.aspect_ratio_mode = self.settings.get('aspect_ratio', '16:9')
+
+        # Say it out loud when MV folders exist but the background type ignores
+        # them (this is the "the MV won't load" case: nothing is ever started).
+        from megaoke.media.capabilities import bgv_hint
+
+        hint = bgv_hint(self.painter.bg_type,
+                        self.settings.get('background_video_folders'))
+        if hint:
+            self.log_to_status(hint)
+
+        self.start_video_playback(force_restart=True, max_height=max_height,
+                                  show_overlay=False)
+
+        # Start camera capture if Camera mode was saved in settings.
+        # IMPORTANT: Do NOT stop+restart an already-running camera worker unless
+        # the device or resolution actually changed.  Unconditionally restarting
+        # tears down the live feed every time Settings is closed with OK, which
+        # blacks out the Camera BGV and can crash the worker thread.
+        if self.painter.bg_type == "Camera":
+            new_device_idx = int(self.settings.get('camera_device_index', 0))
+            new_res_label = self.settings.get('camera_resolution', 'Native')
+            cam_already_running = (
+                    self.camera_thread is not None
+                    and self.camera_thread.isRunning()
+            )
+            cam_settings_changed = (
+                    not cam_already_running
+                    or self.camera_thread.device_index != new_device_idx
+                    or getattr(self.camera_thread, '_res_label', None) != new_res_label
+            )
+            if cam_settings_changed:
+                self.start_camera_background()
+            # else: camera is already live with the same settings — leave it alone
+        else:
+            self.stop_camera_background()
+
+        self._background_settings_snapshot = {
+            k: copy.deepcopy(self.settings.get(k)) for k in self.BACKGROUND_SETTING_KEYS}
 
     def apply_settings(self):
         # Saved background-video folders can point at a path the operator has
@@ -3185,109 +3486,7 @@ class KaraokeApp(QWidget):
 
         self.painter.set_idle_fonts_and_colors(self.settings)
 
-        # If BGV folders are configured but "Background Type" is still the inert
-        # default, turn video on once and record it (see capabilities docstring).
-        from megaoke.media.capabilities import should_auto_enable_video
-
-        if should_auto_enable_video(
-                self.settings.get('bg_type', 'Solid Color'),
-                self.settings.get('background_video_folders'),
-                self.settings.get('bgv_auto_switch_done', False),
-                video_available()):
-            self.settings['bg_type'] = 'Background Video (Mixed)'
-            self.settings['bgv_auto_switch_done'] = True
-            self.save_config()
-            self.log_to_status(
-                "Background Type was 'Solid Color'; switched to 'Background Video (Mixed)' "
-                "because video folders are configured.")
-
-        self.painter.bg_type = self.settings.get('bg_type', 'Solid Color')
-        if self.painter.bg_type in ("Background Video (Mixed)",
-                                    "Background Video (By Folders)") and not video_available():
-            self.painter.bg_type = "Solid Color"
-            # No decoder: keep the fallback black (a light background reads as
-            # "the app is broken / white screen" on a TV).
-            self.painter.background_color = QColor("#000000")
-        if self.painter.bg_type == "Camera" and not HAVE_CV2:
-            self.painter.bg_type = "Solid Color"
-            self.painter.background_color = QColor("#000000")
-
-        bg_paths = self.settings.get('background_images', []) or []
-        bg_slideshow = bool(self.settings.get('bg_slideshow', False))
-        bg_interval = int(self.settings.get('bg_slideshow_interval', 5))
-        bg_display_mode = self.settings.get('bg_display_mode', 'Fill')
-        self.painter.set_background_images(bg_paths, bg_slideshow, bg_interval,
-                                           bg_display_mode)
-
-        bg_video_paths = self.settings.get('background_videos', []) or []
-        bg_video_random = bool(self.settings.get('bg_video_random', True))
-        bg_video_folders = self.settings.get('background_video_folders', []) or []
-        # Safety filter: hide folders whose names indicate adult/explicit
-        # content (sexy, adult, macho, porn, bold) unless the user has
-        # explicitly enabled "Sexy Background Video" in Settings.
-        bg_video_folders = filter_adult_bg_folders(bg_video_folders, self.settings)
-        self.painter.bg_video_folders = bg_video_folders
-        if not hasattr(self.painter, 'bg_video_current_folder_index'):
-            self.painter.bg_video_current_folder_index = 0
-
-        # AUTO (Mixed) mode: merge individually-added files + all files from every
-        # configured folder into one flat pool so random pick works across all clips.
-        _video_exts = ('.mp4', '.mkv', '.avi', '.mov', '.mpg', '.vob', '.webm', '.plf',
-                       '.mpeg')
-        combined_paths = list(bg_video_paths)
-        for folder in bg_video_folders:
-            if folder and os.path.isdir(folder):
-                try:
-                    for f in os.listdir(folder):
-                        if os.path.splitext(f)[1].lower() in _video_exts:
-                            full = os.path.join(folder, f)
-                            if full not in combined_paths:
-                                combined_paths.append(full)
-                except Exception:
-                    pass
-        self.painter.set_background_videos(combined_paths, bg_video_random, bg_display_mode)
-
-        self.bg_video_continuous_play = bool(
-            self.settings.get('bg_video_continuous_play', True))
-
-        res_key = self.settings.get('video_resolution', '720p')
-        max_height = RESOLUTION_PRESETS.get(res_key, 720)
-        self.painter.aspect_ratio_mode = self.settings.get('aspect_ratio', '16:9')
-
-        # Say it out loud when MV folders exist but the background type ignores
-        # them (this is the "the MV won't load" case: nothing is ever started).
-        from megaoke.media.capabilities import bgv_hint
-
-        hint = bgv_hint(self.painter.bg_type,
-                        self.settings.get('background_video_folders'))
-        if hint:
-            self.log_to_status(hint)
-
-        self.start_video_playback(force_restart=True, max_height=max_height,
-                                  show_overlay=False)
-
-        # Start camera capture if Camera mode was saved in settings.
-        # IMPORTANT: Do NOT stop+restart an already-running camera worker unless
-        # the device or resolution actually changed.  Unconditionally restarting
-        # tears down the live feed every time Settings is closed with OK, which
-        # blacks out the Camera BGV and can crash the worker thread.
-        if self.painter.bg_type == "Camera":
-            new_device_idx = int(self.settings.get('camera_device_index', 0))
-            new_res_label = self.settings.get('camera_resolution', 'Native')
-            cam_already_running = (
-                    self.camera_thread is not None
-                    and self.camera_thread.isRunning()
-            )
-            cam_settings_changed = (
-                    not cam_already_running
-                    or self.camera_thread.device_index != new_device_idx
-                    or getattr(self.camera_thread, '_res_label', None) != new_res_label
-            )
-            if cam_settings_changed:
-                self.start_camera_background()
-            # else: camera is already live with the same settings — leave it alone
-        else:
-            self.stop_camera_background()
+        self._apply_background_settings()
 
         hide_status = bool(self.settings.get('hide_status_bar', False))
         if not self.isFullScreen():
@@ -3470,6 +3669,8 @@ class KaraokeApp(QWidget):
         return find_index_file(folder_path)
 
     def maybe_prompt_for_database(self):
+        if getattr(self, '_closing', False):
+            return
         """First-run only: offer to locate or import a database.
 
         Called from _main_inner *after* the window is shown, and deliberately
@@ -4360,7 +4561,71 @@ class KaraokeApp(QWidget):
             self.search_selection_index = 0
         self.sync_search_ui()
 
+    def _mouse_open_search(self):
+        self.mouse_controls.panel.hide()
+        if self.setup_screen.is_visible():
+            self.setup_screen.hide()
+            self._setup_navigation_pending = True
+        self.toggle_search()
+        self.setFocus()
+
+    def _mouse_open_settings(self):
+        if self.setup_screen.is_visible():
+            self.setup_screen._do_exit()
+            return
+        if self._fkeys_locked() or self._on_voucher_screen():
+            if not self._ask_setup_password():
+                return
+        self.mouse_controls.panel.hide()
+        if self.search_active:
+            self.toggle_search()
+        # Moving between panels keeps the draft; switching never applies it.
+        if not getattr(self, '_setup_navigation_pending', False):
+            self.setup_screen.load_settings(self.settings)
+        self._setup_navigation_pending = False
+        self.setup_screen.show()
+        self.setFocus()
+
+    def _mouse_open_queue(self):
+        if self.setup_screen.is_visible():
+            self.setup_screen.hide()
+            self._setup_navigation_pending = True
+        if self.search_active:
+            self.toggle_search()
+
+    def _refresh_mouse_playback(self):
+        self.mouse_controls.set_playback(
+            bool(self.current_song_code_playing), self.is_paused,
+            self.play_btn.isEnabled() and self.next_btn.isEnabled(),
+            skip_allowed=not self._manual_skip_blocked())
+
+    def _manual_skip_blocked(self):
+        """Let the last ten seconds and natural queue handoff finish once."""
+        if not getattr(self, 'current_song_code_playing', ''):
+            return False
+        if getattr(self, 'song_is_ending', False) or getattr(self, '_advancing_next', False):
+            return True
+        duration = getattr(self, 'current_song_duration_ms', 0) or 0
+        position = self.current_play_time_ms() if duration > 0 else 0
+        audio = getattr(self, 'mp3_player', None)
+        if audio is not None:
+            media_duration = audio.media_player.duration()
+            if media_duration > 0:
+                duration, position = media_duration, self.current_play_time_ms()
+        # A video's own timeline is authoritative; background video is unrelated.
+        if getattr(self, 'video_thread', None) is not None:
+            song = self.find_song_by_code(self.current_song_code_playing) or {}
+            if song.get('type') == 'user_mtv':
+                player = getattr(self.video_thread, 'player', None)
+                if player is not None:
+                    if hasattr(player, 'get_length'):
+                        duration, position = player.get_length(), player.get_time()
+                    elif hasattr(player, 'duration'):
+                        duration, position = player.duration(), player.position()
+        return bool(duration > 0 and duration-position <= 10000)
+
     def toggle_search(self):
+        self.painter.overlay_renderer.hide_touch_popup()
         if self.search_active:
             self.search_active = False
             self.search_input_buffer = ""
@@ -4417,7 +4682,20 @@ class KaraokeApp(QWidget):
             self.search_search_type, g_name
         )
 
+    def _on_search_row_selected(self, index):
+        if 0 <= index < len(self.search_filtered_results):
+            self.search_selection_index = index
+            self.sync_search_ui()
+
     def handle_search_input(self, key, text):
+        if key == Qt.Key_Escape:
+            if self.painter.overlay_renderer.touch_popup_active:
+                self.painter.overlay_renderer.hide_touch_popup()
+            else:
+                self.toggle_search()
+            return
+        if self.painter.overlay_renderer.touch_popup_active:
+            self.painter.overlay_renderer.hide_touch_popup()
         if key == Qt.Key_F1:
             self.on_open_song_menu()
             return
@@ -4648,6 +4926,7 @@ class KaraokeApp(QWidget):
         # -----------------------------------------
 
         self.log_to_status(f"First Reserved (Priority): {queue_code}{self._ticket_log_suffix()}")
+        self.mouse_controls.notify_song_added(song.get('name', queue_code), song.get('artistName', ''), priority=True)
         log_queue_add(
             f"[PRIORITY] {queue_code} — {song.get('name', '?')} / {song.get('artistName', '?')}")
 
@@ -4739,6 +5018,8 @@ class KaraokeApp(QWidget):
             self.log_to_status("Input cleared due to inactivity.")
 
     def play_song_by_code(self, code_str: str, _spend_credit: bool = True, _ticket_id=None):
+        if getattr(self, '_closing', False):
+            return
         self._abort_voucher_entry()
         if self.music_box_active:
             self.stop_music_box()
@@ -5045,6 +5326,7 @@ class KaraokeApp(QWidget):
         """Launch SongLoaderWorker and connect result signals."""
         # Cancel any previous loader still running
         if self._song_loader and self._song_loader.isRunning():
+            self._retain_worker(self._song_loader)
             self._song_loader.load_done.disconnect()
             self._song_loader.load_error.disconnect()
             self._song_loader.quit()
@@ -5065,10 +5347,14 @@ class KaraokeApp(QWidget):
         self._song_loader.start()
 
     def _on_song_load_error(self, msg: str):
+        if getattr(self, '_closing', False):
+            return
         self.log_to_status(f"Playback Error: {msg}")
         self.on_stop()
 
     def _on_song_loaded(self, result: dict):
+        if getattr(self, '_closing', False):
+            return
         """Called on the UI thread once background decompression/parse is done."""
         song = result['song']
         code_str = result['code_str']
@@ -5738,9 +6024,83 @@ class KaraokeApp(QWidget):
             except Exception as e:
                 print(f"Failed to set MTV multiplex: {e}")
 
+    def _space_playback_allowed(self):
+        setup = getattr(self, 'setup_screen', None)
+        if setup is not None and setup.is_visible():
+            return False
+        return bool(self.current_song_code_playing and not self.voucher_entry_active
+                    and self.painter.ui_state == 'PLAYING')
+
+    def _update_space_hold(self, hold):
+        if getattr(self, '_keyboard_hold', None) is not hold:
+            return
+        if not self._space_playback_allowed() or KaraokeApp._manual_skip_blocked(self):
+            self._keyboard_hold = None
+            self._space_consumed = True
+            self.painter.skip_hold_remaining = 0
+            self.painter.update()
+            return
+        elapsed = time.monotonic() - hold[1]
+        if self.search_active:
+            self.toggle_search()
+            self._keyboard_hold = hold
+            self.painter.overlay_renderer.hide_touch_popup()
+        self.painter.skip_hold_remaining = max(0, 3.0-elapsed)
+        self.painter.update()
+        if elapsed >= 3:
+            self._finish_space_hold(hold)
+        else:
+            QTimer.singleShot(50, lambda: self._update_space_hold(hold))
+
+    def _finish_space_hold(self, hold):
+        if getattr(self, '_keyboard_hold', None) is not hold:
+            return
+        self._keyboard_hold = None
+        self._space_consumed = True
+        self.painter.skip_hold_remaining = 0
+        self.painter.update()
+        if self._space_playback_allowed() and not KaraokeApp._manual_skip_blocked(self):
+            if self.search_active:
+                self.toggle_search()
+            self._on_next_with_fadeout()
+
+    def keyReleaseEvent(self, event):
+        if event.key() != Qt.Key_Space or event.isAutoRepeat():
+            return
+        hold = getattr(self, '_keyboard_hold', None)
+        if hold is None:
+            self._space_consumed = False
+            return
+        elapsed = time.monotonic()-hold[1]
+        self.painter.skip_hold_remaining = 0
+        self.painter.update()
+        if elapsed >= 3:
+            self._finish_space_hold(hold)
+        elif elapsed < .4:
+            self._keyboard_hold = None
+            if len(hold)>2 and hold[2] and self.search_active:
+                self.handle_search_input(Qt.Key_Space, ' ')
+            elif self._space_playback_allowed():
+                self.on_play_pause()
+        else:
+            self._keyboard_hold = None
+        self._space_consumed = False
+
     def keyPressEvent(self, event: QKeyEvent):
         key = event.key()
         text = event.text()
+
+        if getattr(self, '_closing', False):
+            return
+        if key == Qt.Key_Space and not self.voucher_entry_active:
+            if not event.isAutoRepeat() and not getattr(self, '_keyboard_hold', None) and not getattr(self, '_space_consumed', False):
+                hold = (key, time.monotonic(), self.search_active)
+                self._keyboard_hold = hold
+                QTimer.singleShot(400, lambda: self._update_space_hold(hold))
+            return
+        if self.search_active and key != Qt.Key_F1:
+            self.handle_search_input(key, text)
+            return
 
         # Projector Mode: light the matching button on the Remote Control
         if self.is_projector_mode and self.remote_window is not None:
@@ -5803,10 +6163,7 @@ class KaraokeApp(QWidget):
         # Esc = Settings (operator request). Search, voucher entry and the setup
         # screen consume Esc earlier, so it still means "cancel" there.
         if key == Qt.Key_Escape and not (self.search_active or self.voucher_entry_active):
-            if self._fkeys_locked() or self._on_voucher_screen():
-                if not self._ask_setup_password():
-                    return
-            self.on_open_settings()
+            self._mouse_open_settings()
             return
 
         # Ctrl+F2 = quick Coin Mode / Free Mode switch (also in Setup).
@@ -5885,7 +6242,7 @@ class KaraokeApp(QWidget):
             return
 
         if key == Qt.Key_F9:
-            self.on_open_settings()
+            self._mouse_open_settings()
             return
 
         if key == Qt.Key_D and (
@@ -6008,21 +6365,7 @@ class KaraokeApp(QWidget):
             return
 
         if self.event_matches_key_binding(event, "key_reserve"):
-            if is_playback:
-                self.reserve_song(self.playback_song_code_input)
-            else:
-                self.reserve_song(self.current_song_code_input)
-            return
-
-        if self.event_matches_key_binding(event, "key_next"):
-            if self.painter.ui_state in ('SCORING', 'RANKING', 'LOADING'):
-                return
-            self._on_next_with_fadeout();
-            return
-        elif self.event_matches_key_binding(event, "key_stop"):
-            if self.painter.ui_state in ('SCORING', 'RANKING', 'LOADING'):
-                return
-            self.trigger_stop()
+            self.on_enter_key()
             return
 
         if Qt.Key_0 <= key <= Qt.Key_9:
@@ -6075,31 +6418,23 @@ class KaraokeApp(QWidget):
         super().keyPressEvent(event)
 
     def on_enter_key(self):
-        if self.painter.ui_state in ('SCORING', 'RANKING'):
+        if getattr(self, '_closing', False) or self.painter.ui_state in ('SCORING', 'RANKING', 'LOADING'):
             return
-        if self.is_paused:
+        playing = bool(self.current_song_code_playing)
+        code = self.playback_song_code_input if self.painter.show_lyrics else self.current_song_code_input
+        action = enter_action(bool(code), self.search_active, self.is_paused, playing)
+        if action == ENTER_RESUME:
             self.on_play_pause()
-            self.painter.set_paused(False, manual_trigger=True)
-            return
-
-        if self.painter.show_lyrics:
-            if self.playback_song_code_input:
-                self.reserve_song(self.playback_song_code_input)
-                self.playback_song_code_input = ""
-                self.update_playback_input_display()
-            else:
-                self.on_play_pause()
-            return
-
-        if not self.current_song_code_input:
-            if self.mp3_player or self.player_thread:
-                self.on_play_pause()
-            return
-
-        code_to_play = self.current_song_code_input
-        self.current_song_code_input = ""
-        self.update_idle_display()
-        self.play_song_by_code(code_to_play)
+        elif action == ENTER_OPEN_SEARCH:
+            self._mouse_open_search()
+        elif action == ENTER_RESERVE_CODE:
+            self.reserve_song(code)
+            self.playback_song_code_input = ''
+            self.update_playback_input_display()
+        elif action == ENTER_PLAY_CODE:
+            self.current_song_code_input = ''
+            self.update_idle_display()
+            self.play_song_by_code(code)
 
     def on_reserve_button_press(self):
         if self.painter.show_lyrics:
@@ -6142,8 +6477,36 @@ class KaraokeApp(QWidget):
                 info_text = f"[{self.queue_selection_index + 1}/{total}] Unknown Song"
 
         self.painter.set_queue(display_queue, total, visual_selected_index,
-                               info_text)
+                               info_text, next_index=0 if start_index == 0 and total else -1)
+        if hasattr(self, 'mouse_controls'):
+            songs = []
+            for entry in all_entries:
+                song = self.find_song_by_code(entry.code) or {}
+                songs.append((entry.code, song.get('name', entry.code), song.get('artistName', '')))
+            self.mouse_controls.set_queue(songs, [entry.slot_id for entry in all_entries])
         self.update_now_playing_info()
+
+    def _reorder_upcoming_songs(self, slot_ids):
+        if getattr(self, '_closing', False):
+            return
+        entries = self.song_queue.entries()
+        selected = entries[self.queue_selection_index].slot_id if 0 <= self.queue_selection_index < len(entries) else None
+        if self.song_queue.reorder(slot_ids):
+            self.queue_selection_index = next((i for i, entry in enumerate(self.song_queue.entries())
+                                               if entry.slot_id == selected), -1)
+            self.broadcast_remote_state()
+        # A stale drop can race a naturally advancing song; redraw the real queue.
+        self.update_queue_ui()
+
+    def _remove_upcoming_song(self, slot_id):
+        if getattr(self, '_closing', False):
+            return
+        for index, entry in enumerate(self.song_queue.entries()):
+            if entry.slot_id == slot_id:
+                self.queue_selection_index = index
+                self.cancel_selected_reservation()
+                return
+        self.update_queue_ui()
 
     def clear_queue_selection(self):
         self.queue_selection_index = -1
@@ -6194,6 +6557,9 @@ class KaraokeApp(QWidget):
 
     def _on_next_with_fadeout(self):
         """Next-button handler: fade out graphics first, then advance the queue."""
+        if self._manual_skip_blocked():
+            self.log_to_status('Song finishing — waiting for the next queued song.')
+            return
         if self.painter.ui_state in ('SCORING', 'RANKING'):
             return
         if hasattr(self, 'painter') and self.painter.ui_state == 'PLAYING':
@@ -6202,6 +6568,8 @@ class KaraokeApp(QWidget):
             self.on_next_song()
 
     def on_next_song(self):
+        if getattr(self, '_closing', False):
+            return
         # Guard against re-entrant advances. There's a window — up to ~1.5s
         # with MIDI fadeout on — between a Next press and the next song
         # actually starting, during which the Next button is still
@@ -6411,6 +6779,9 @@ class KaraokeApp(QWidget):
         if self.voucher_entry_active:
             self._cancel_voucher_entry()
             return
+        if self._manual_skip_blocked():
+            self.log_to_status('Song finishing — waiting for the next queued song.')
+            return
         if self.painter.ui_state in ('SCORING', 'RANKING', 'LOADING'):
             return
         # Fade the lyrics out, let the MIDI notes fade, then land on the idle
@@ -6543,6 +6914,7 @@ class KaraokeApp(QWidget):
             # libVLC to release — let it clean up on its own thread and
             # reap itself via deleteLater once it actually finishes.
             self.video_thread.finished.connect(self.video_thread.deleteLater)
+            self._retain_worker(self.video_thread)
             self.video_thread.request_stop()
             self.video_thread = None
             self.painter.current_video_frame = None
@@ -6662,6 +7034,8 @@ class KaraokeApp(QWidget):
 
     def start_video_playback(self, force_restart: bool = False,
                              max_height: int = 0, show_overlay: bool = False):
+        if getattr(self, '_closing', False):
+            return
         if not force_restart and self.video_thread and self.video_thread.isRunning():
             if self.painter.bg_type in ("Background Video (Mixed)",
                                         "Background Video (By Folders)"):
@@ -6681,6 +7055,7 @@ class KaraokeApp(QWidget):
             # start of each song. The old worker cleans up libVLC itself on
             # its own thread and reaps itself via deleteLater() once done.
             self.video_thread.finished.connect(self.video_thread.deleteLater)
+            self._retain_worker(self.video_thread)
             self.video_thread.request_stop()
             self.video_thread = None
 
@@ -6833,6 +7208,7 @@ class KaraokeApp(QWidget):
             # _play_user_content), so a blocking wait here was a direct
             # source of the start-of-song stutter.
             self.video_thread.finished.connect(self.video_thread.deleteLater)
+            self._retain_worker(self.video_thread)
             self.video_thread.request_stop()
             self.video_thread = None
 
@@ -6926,6 +7302,7 @@ class KaraokeApp(QWidget):
             # start-of-song stutter whenever the previous song had a synced
             # MTV BGV playing.
             self.mtv_bgv_thread.finished.connect(self.mtv_bgv_thread.deleteLater)
+            self._retain_worker(self.mtv_bgv_thread)
             self.mtv_bgv_thread.request_stop()
             self.mtv_bgv_thread = None
 
@@ -7802,6 +8179,10 @@ class KaraokeApp(QWidget):
             # Don't push yet — wait for it to stabilise
 
     def play_intro(self):
+        if getattr(self, '_closing', False):
+            return
+        if not self.settings.get('startup_sound_enabled', True):
+            return
         target = None
         base_path = self.settings.get('numbersound_path', '')
         if not base_path: base_path = PLF_DIR
@@ -8366,34 +8747,7 @@ class KaraokeApp(QWidget):
                 payload = struct.pack('<B', 8) + text_bytes
                 self._send_binary_to_remote(payload)
 
-    def _remote_send_interlude(self, interlude_active):
-        """Safely sends interlude status to remote only when it changes.
-           Generates custom dynamic text EXCLUSIVELY for the remote."""
-        if getattr(self, '_last_broadcast_interlude', None) != interlude_active:
-            self._last_broadcast_interlude = interlude_active
-            if getattr(self, 'remote_thread', None) and self.remote_thread.isRunning():
 
-                # --- REMOTE-ONLY CUSTOM TEXT GENERATION ---
-                remote_text = ""
-                if interlude_active:
-                    if not self.song_queue.is_empty():
-                        next_code = self.song_queue.peek_next().code
-                        next_song = self.find_song_by_code(next_code)
-                        if next_song:
-                            remote_text = f"Next: {next_song.get('name', 'Unknown')}"
-                        else:
-                            remote_text = "Next: ..."
-                    else:
-                        import random
-                        msgs = ["Enjoy Singing!", "MegaOke", "Relax & Sing", "Queue is Empty"]
-                        remote_text = random.choice(msgs)
-                # ------------------------------------------
-
-                self.remote_thread.worker.broadcast_state({
-                    "type": "interlude_update",
-                    "state": interlude_active,
-                    "text": remote_text
-                })
 
     def _remote_send_score(self, final_score):
         """Sends the final calculated score to the remote."""
@@ -8585,6 +8939,7 @@ def _main_inner():
     app.setWindowIcon(QIcon(":/icons/kara.ico"))
 
     win = KaraokeApp()
+    app.aboutToQuit.connect(win.shutdown)
     # Report which media backends are live (VLC may be missing/broken; video
     # can still work through the OpenCV fallback, silently).
     try:
@@ -8637,6 +8992,7 @@ def _main_inner():
 
     # First-run UX: only after the window is actually on screen. Scheduled (not
     # called) so it runs inside the main event loop, never during splash.finish().
+    QTimer.singleShot(600, win._maybe_show_welcome_guide)
     QTimer.singleShot(800, win.maybe_prompt_for_database)
 
     try:
@@ -8647,6 +9003,8 @@ def _main_inner():
         pass
 
 def main():
+    from megaoke.services.diagnostics import enable_native_crash_log
+    enable_native_crash_log()
     try:
         _main_inner()
     except SystemExit:

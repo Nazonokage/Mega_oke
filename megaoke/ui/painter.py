@@ -1,3 +1,4 @@
+from megaoke.ui.panel_theme import PANEL_BACKGROUND, PLAYBACK_PANEL_HEIGHT
 from megaoke.ui import painter_4lines as ui_painter_4lines
 from megaoke.core import romanizer
 from megaoke.ui import scoring as _scoring_module
@@ -23,6 +24,7 @@ class VanbascoPainter(QWidget):
     # args: (action: str, code: str)
     # action is one of: 'RES', 'PLAY', 'FIRST'
     song_action_requested = pyqtSignal(str, str)
+    search_row_selected = pyqtSignal(int)
     # Emitted when the user clicks "Clear Ranking" on the ranking screen.
     clear_ranking_requested = pyqtSignal()
     # Emitted when the user clicks the gear icon on the Idle (Select Song) screen.
@@ -1027,11 +1029,12 @@ class VanbascoPainter(QWidget):
                 self.randomize_song_color(avoid_repeat=True)
             self.update()
 
-    def set_queue(self, queue: List[str], total_count: int = None, selected_index: int = -1, selected_info: str = ""):
+    def set_queue(self, queue: List[str], total_count: int = None, selected_index: int = -1, selected_info: str = "", next_index: int = 0):
         self.reservation_list = list(queue)
         self.total_reservations = total_count if total_count is not None else len(queue)
         self.queue_selected_index = selected_index
         self.queue_selected_info = selected_info
+        self.next_queue_index = next_index
         self.update()
 
     def set_credit_display(self, visible: bool, balance: int = 0):
@@ -1716,6 +1719,11 @@ class VanbascoPainter(QWidget):
 
     # --- Search Overlay State Methods ---
     def set_search_state(self, active, mode, input_text, input_type, genre, results, selection, total, search_type="TITLE", sub_genre="Full Song"):
+        if results is not self.search_data.get('results'):
+            self._search_row_rects = []
+            self.overlay_renderer._default._search_row_rects = []
+            self.overlay_renderer._legacy._search_row_rects = []
+            self.overlay_renderer.hide_touch_popup()
         self.search_active = active
         self.search_mode = mode
         self.search_data['input'] = input_text
@@ -1854,6 +1862,7 @@ class VanbascoPainter(QWidget):
 
         self.draw_overlay_info(painter)
 
+        self.draw_skip_hold_indicator(painter, float(self.width()), float(self.height()))
         painter.end()
 
 
@@ -1893,7 +1902,7 @@ class VanbascoPainter(QWidget):
             return
 
         # Case 2: pill tap — cycle the filter value, or exit search if the
-        # "Exit" hint column (mirrors the F1 key) was tapped.
+        # "Exit" hint column (mirrors the Esc key) was tapped.
         pill_key = or_.hit_test_pill(x, y)
         if pill_key == 'exit':
             self.song_action_requested.emit("EXIT_SEARCH", "")
@@ -1912,6 +1921,7 @@ class VanbascoPainter(QWidget):
                 title  = str(item[1]) if len(item) > 1 else ""
                 artist = str(item[2]) if len(item) > 2 else ""
                 self.search_data["selection"] = row_idx
+                self.search_row_selected.emit(row_idx)
                 or_.show_touch_popup({"code": code, "title": title, "artist": artist})
 
     # ── Mouse wheel scroll for the search list ──────────────────────────────
@@ -1937,7 +1947,7 @@ class VanbascoPainter(QWidget):
     # --- Draw Search Overlay ---
     def draw_search_overlay(self, painter: QPainter, w: float, h: float):
         # 1. Determine dimensions (Responsive)
-        is_playing_mode = (self.search_mode != 'IDLE_LARGE')
+        is_playing_mode = self.show_lyrics or (self.search_mode != 'IDLE_LARGE')
 
         # Fixed horizontal margin (50px on each side)
         margin_x = 50.0
@@ -1973,8 +1983,8 @@ class VanbascoPainter(QWidget):
             icon_font = self.search_icon_font_large
         else:
             # PLAYING/COMPACT MODE
-            box_h = (h * 0.46) / effective_scale
-            bg_color = QColor(0, 0, 0, 180)
+            box_h = (h * PLAYBACK_PANEL_HEIGHT) / effective_scale
+            bg_color = PANEL_BACKGROUND
             rows_visible = 5
 
             # Compact Sizes
@@ -2136,12 +2146,15 @@ class VanbascoPainter(QWidget):
         painter.save()
         painter.setClipRect(QRectF(local_x, list_y, box_w, list_h))
 
+        self._search_row_rects = []
         for i, item in enumerate(visible_items):
             current_idx = start_idx + i
             rx = int(local_x)
             ry = int(list_y + (i * row_h))
             rw = int(box_w)
             rh = int(row_h)
+            self._search_row_rects.append((current_idx, painter.worldTransform().mapRect(
+                QRectF(rx, ry, rw, rh))))
 
             # Highlight
             if current_idx == sel_idx:
@@ -2315,7 +2328,7 @@ class VanbascoPainter(QWidget):
         controls = [
             ("F5", "Country"), ("F6", "Type"), ("↔", "Genre"),
             ("F8", "Play"), ("ENTER", "Reserve"),
-            ("F1", "Exit"), ("F12", "Legacy Songlist")
+            ("Esc", "Exit"), ("F12", "Legacy Songlist")
         ]
         num_controls = len(controls)
         col_width = available_w_controls / num_controls
@@ -2347,11 +2360,28 @@ class VanbascoPainter(QWidget):
         painter.setFont(s_font)
         painter.drawText(rect, Qt.AlignCenter, text)
 
+    def draw_skip_hold_indicator(self, painter, w, h):
+        remaining = getattr(self, 'skip_hold_remaining', 0)
+        if remaining <= 0:
+            return
+        painter.save()
+        rect = QRectF(w*.5-190, 8, 380, 44)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(PANEL_BACKGROUND)
+        painter.drawRoundedRect(rect, 8, 8)
+        painter.setPen(QColor('#ffffff'))
+        painter.setFont(QFont('Segoe UI', 15, QFont.Bold))
+        painter.drawText(rect, Qt.AlignCenter, f'Skip in {remaining:.1f}s · release to cancel')
+        painter.restore()
+
     def draw_pause_indicator(self, painter: QPainter, w: float, h: float):
         x = 40.0
-        y = 40.0
-        box_w = 220.0
+        text = 'PAUSED' if self.pause_mode else 'PLAY'
+        box_w = max(280.0, float(QFontMetrics(self.pause_font).horizontalAdvance(text)) + 96.0)
         box_h = 60.0
+        # Scaling around the badge centre must not pull it up over the queue.
+        y = max(110.0, getattr(self, '_persistent_overlay_bottom', 96.0) + 12.0)
+        y += box_h * (self.overlay_scale - 1.0) / 2.0
         rect = QRectF(x, y, box_w, box_h)
 
         # Apply Scale
@@ -2361,6 +2391,7 @@ class VanbascoPainter(QWidget):
         painter.translate(pivot_x, pivot_y)
         painter.scale(self.overlay_scale, self.overlay_scale)
         painter.translate(-pivot_x, -pivot_y)
+        self._pause_indicator_rect = painter.worldTransform().mapRect(rect)
 
         if self.pause_mode:
             bg_grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
@@ -2768,123 +2799,6 @@ class VanbascoPainter(QWidget):
         # ════════════════════════════════════════════════════════════════════
         # ── Helper: gradient band behind the whole code row ─────────────────
         # ════════════════════════════════════════════════════════════════════
-        def _draw_code_band(by, codes, selected_idx):
-            """
-            Draws one full-width-ish gradient band behind all the queue codes.
-            No per-number pill: codes sit directly on the band, space-separated.
-            Selected code gets a brighter text colour + a short cyan underline.
-            """
-            if not codes:
-                return 0.0
-
-            # Measure total width of all codes
-            code_gap = float(cfm.horizontalAdvance("   "))   # three-space gap between codes
-            widths   = [float(cfm.horizontalAdvance(c.zfill(6))) for c in codes]
-            total_text_w = sum(widths) + code_gap * (len(codes) - 1)
-            h_pad    = 20.0
-            band_w   = total_text_w + h_pad * 2
-            band_w   = min(band_w, w - padding * 2)         # never wider than screen
-            bx       = padding
-            rad      = band_h / 2
-
-            band_rect = QRectF(bx, by, band_w, band_h)
-            band_clip = QPainterPath()
-            band_clip.addRoundedRect(band_rect, rad, rad)
-
-            # Layer 1: Dark base
-            painter.setBrush(QColor(8, 10, 22, 195))
-            painter.setPen(Qt.NoPen)
-            painter.drawRoundedRect(band_rect, rad, rad)
-
-            # Layer 2: Horizontal gradient tint (left cyan → right violet, fading)
-            bg = QLinearGradient(bx, by, bx + band_w, by)
-            bg.setColorAt(0.0,  QColor(0,  180, 210,  40))
-            bg.setColorAt(0.35, QColor(0,   80, 120,  18))
-            bg.setColorAt(0.75, QColor(60,  20, 120,  22))
-            bg.setColorAt(1.0,  QColor(0,    0,   0,   0))
-            painter.setBrush(QBrush(bg))
-            painter.setPen(Qt.NoPen)
-            painter.drawRoundedRect(band_rect, rad, rad)
-
-            # Layer 3: Top shine (clipped)
-            painter.save()
-            painter.setClipPath(band_clip)
-            shine = QLinearGradient(bx, by, bx, by + band_h * 0.42)
-            shine.setColorAt(0.0, QColor(255, 255, 255, 45))
-            shine.setColorAt(1.0, QColor(255, 255, 255,  0))
-            painter.setBrush(QBrush(shine))
-            painter.setPen(Qt.NoPen)
-            painter.drawRect(QRectF(bx, by, band_w, band_h * 0.42))
-            painter.setClipping(False)
-            painter.restore()
-
-            # Layer 4: Border — very subtle
-            painter.setPen(QPen(QColor(255, 255, 255, 30), 1.0))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRoundedRect(band_rect.adjusted(0.5, 0.5, -0.5, -0.5), rad, rad)
-
-            # ── Draw each code text directly on the band ─────────────────────
-            cx = bx + h_pad
-            painter.setFont(code_font)
-            cfm2 = QFontMetrics(code_font)
-            text_y_offset = (band_h + float(cfm2.ascent()) - float(cfm2.descent())) / 2.0
-
-            for idx, code in enumerate(codes):
-                label = code.zfill(6)
-                cw    = widths[idx]
-                is_sel = (idx == selected_idx)
-
-                # Colour
-                if is_sel:
-                    col = QColor(0, 235, 235, 255)   # bright cyan for selected
-                elif self.queue_random_colors:
-                    try:
-                        hue = abs(hash(code)) % 360
-                        col = QColor.fromHsv(hue, 200, 220)
-                    except:
-                        col = self.queue_text_color
-                else:
-                    col = self.queue_text_color
-
-                # Text shadow
-                painter.setPen(QColor(0, 0, 0, 110))
-                painter.drawText(QPointF(cx, by + text_y_offset + 1.0), label)
-                # Main text
-                painter.setPen(col)
-                painter.drawText(QPointF(cx, by + text_y_offset), label)
-
-                # Selected: glowing chip highlight (background + top underline bar)
-                if is_sel:
-                    chip_pad_x = 5.0
-                    chip_x = cx - chip_pad_x
-                    chip_w = cw + chip_pad_x * 2
-                    chip_y = by + 3.0
-                    chip_h2 = band_h - 6.0
-                    chip_r = 5.0
-                    # Glow chip background
-                    chip_bg = QLinearGradient(chip_x, chip_y, chip_x, chip_y + chip_h2)
-                    chip_bg.setColorAt(0.0, QColor(0, 220, 235, 110))
-                    chip_bg.setColorAt(0.5, QColor(0, 180, 210, 55))
-                    chip_bg.setColorAt(1.0, QColor(0, 140, 180, 25))
-                    painter.setBrush(QBrush(chip_bg))
-                    painter.setPen(Qt.NoPen)
-                    painter.drawRoundedRect(QRectF(chip_x, chip_y, chip_w, chip_h2), chip_r, chip_r)
-                    # Bright top bar
-                    painter.setBrush(QColor(0, 235, 240, 210))
-                    painter.setPen(Qt.NoPen)
-                    painter.drawRoundedRect(QRectF(chip_x + 2, chip_y, chip_w - 4, 2.5), 1.2, 1.2)
-                    # Border glow
-                    painter.setPen(QPen(QColor(0, 220, 235, 140), 1.0))
-                    painter.setBrush(Qt.NoBrush)
-                    painter.drawRoundedRect(QRectF(chip_x, chip_y, chip_w, chip_h2), chip_r, chip_r)
-                    # Re-draw text on top of chip (bright white for contrast)
-                    painter.setFont(code_font)
-                    painter.setPen(QColor(255, 255, 255, 255))
-                    painter.drawText(QPointF(cx, by + text_y_offset), label)
-
-                cx += cw + code_gap
-
-            return band_h + 6.0   # height consumed
 
         # ════════════════════════════════════════════════════════════════════
         # ── Helper: info pill (taller, for song name / status rows) ─────────
@@ -3023,6 +2937,12 @@ class VanbascoPainter(QWidget):
                     painter.drawText(QPointF(cx + chip_pad, cy + text_dy + 1.0), label)
                     painter.setPen(col)
                     painter.drawText(QPointF(cx + chip_pad, cy + text_dy), label)
+                    if idx == getattr(self, 'next_queue_index', 0):
+                        painter.save()
+                        painter.setPen(QPen(col, 2.0))
+                        painter.drawLine(QPointF(cx+chip_pad, cy+text_dy+4),
+                                         QPointF(cx+cw-chip_pad, cy+text_dy+4))
+                        painter.restore()
                     cx += cw + chip_gap
 
             next_row = row_y + row_h + 6.0
@@ -3087,6 +3007,7 @@ class VanbascoPainter(QWidget):
                 and self.current_chord):
             self._draw_chord_display(painter, w, h, next_row)
 
+        self._persistent_overlay_bottom = next_row
         painter.restore()
 
     def _tick_chord_fade(self):
@@ -3291,6 +3212,12 @@ class VanbascoPainter(QWidget):
                     self._draw_text_with_outline(painter, q_x, q_y + q_ascent, code_text,
                                                     self.queue_font, code_color, self.queue_list_outline_color,
                                                     False, outline_thickness=self.queue_outline_thickness)
+                    if idx == getattr(self, 'next_queue_index', 0):
+                        painter.save()
+                        painter.setPen(QPen(code_color, 2.0))
+                        painter.drawLine(QPointF(q_x, q_y+q_ascent+4),
+                                         QPointF(q_x+fm.horizontalAdvance(code.zfill(6)), q_y+q_ascent+4))
+                        painter.restore()
                     q_x += code_width
 
             # Remember where the reservation-queue row ends so the new idle
@@ -3352,6 +3279,8 @@ class VanbascoPainter(QWidget):
                                              False, outline_thickness=self.queue_outline_thickness)
 
             next_y_start += q_height + 10
+
+        self._persistent_overlay_bottom = next_y_start
 
     def draw_setup_menu(self, painter: QPainter, w: float, h: float):
         menu_w = w * 0.7
@@ -3701,19 +3630,7 @@ class VanbascoPainter(QWidget):
             painter.drawRoundedRect(QRectF(x, y, fill_w, bar_h), 1.5, 1.5)
         painter.restore()
 
-    def _ov_draw_panel(self, painter: QPainter, px: float, py: float,
-                       panel_w: float, panel_h: float):
-        painter.save()
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QBrush(self._OV_BG_PANEL))
-        painter.drawRoundedRect(QRectF(px, py, panel_w, panel_h), 18.0, 18.0)
-        painter.setPen(QPen(QColor(255, 255, 255, 10), 1.5))
-        dot_step = 28
-        for dx in range(0, int(panel_w), dot_step):
-            for dy in range(0, int(panel_h), dot_step):
-                painter.drawPoint(QPointF(px + dx, py + dy))
-        painter.restore()
+
 
     def draw_ranking_table(self, painter: QPainter, w: float, h: float):
         # ── Panel geometry ────────────────────────────────────────────────────
@@ -4329,7 +4246,7 @@ class VanbascoPainter(QWidget):
         Mirrors the Idle screen's search chip but omits the gear (Setup is
         not offered mid-playback).
         """
-        if not self.show_top_icons:
+        if not self.show_top_icons or getattr(self, 'external_navigation', False):
             self._playing_search_btn_rect = None
             return
         padding = 40.0
@@ -4610,7 +4527,7 @@ class VanbascoPainter(QWidget):
         # left-anchored but capped to a max width of (w - 40px margin), so its
         # right edge never passes x = w - 40. Using the same 40px margin here
         # guarantees these icons never overlap it, regardless of title length.
-        if not self.show_top_icons:
+        if not self.show_top_icons or getattr(self, 'external_navigation', False):
             self._idle_setup_btn_rect = None
             self._idle_search_btn_rect = None
             return
@@ -6164,9 +6081,7 @@ class VanbascoPainter(QWidget):
             scaled_icon = target_icon.scaled(icon_size, icon_size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             painter.drawPixmap(margin_left, int(y_pos), scaled_icon)
 
-    def on_video_frame_ready(self, q_image: QImage):
-        self.current_video_frame = QPixmap.fromImage(q_image)
-        self.update()
+
 
     # --- Info Status Logic ---
     def _toggle_info_mode(self):

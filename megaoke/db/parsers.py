@@ -4,7 +4,6 @@ from megaoke.core.utils import (
 from typing import List, Tuple
 from megaoke.core.utils import resolve_charset
 import zlib
-import glob
 import unicodedata
 import re
 import struct

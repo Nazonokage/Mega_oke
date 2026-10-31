@@ -35,7 +35,7 @@ def get_output_names():
 
 
 # Keep Qt imports for Signals, Timers, and Constants (used by SFXPlayer and Enums)
-from PyQt5.QtCore import QObject, QUrl, QTimer, QMutex, pyqtSignal, pyqtSlot, Qt
+from PyQt5.QtCore import QCoreApplication, QObject, QUrl, QTimer, pyqtSignal, pyqtSlot, Qt
 from PyQt5.QtMultimedia import QMediaPlayer, QMediaContent
 
 
@@ -62,20 +62,46 @@ except ImportError:
 # -----------------------
 class SFXPlayer:
     def __init__(self):
-        self.player = QMediaPlayer()
-        self.player.setVolume(100)
+        self._player = None
+        self._volume = 100
+        self.release_pending = False
+
+    @property
+    def player(self):
+        return self._player
 
     def play(self, file_path):
-        if not os.path.exists(file_path): return
-        self.player.stop()
-        self.player.setMedia(QMediaContent(QUrl.fromLocalFile(file_path)))
-        self.player.play()
+        if not os.path.exists(file_path) or getattr(self, '_release_requested', False):
+            return
+        if self._player is None:
+            self._player = QMediaPlayer(QCoreApplication.instance())
+            self._player.setVolume(self._volume)
+        self._player.stop()
+        self._player.setMedia(QMediaContent(QUrl.fromLocalFile(file_path)))
+        self._player.play()
 
     def stop(self):
-        self.player.stop()
+        if self._player is not None and not getattr(self, '_release_requested', False):
+            self._player.stop()
+
+    def release(self):
+        if self._player is None or getattr(self, '_release_requested', False):
+            return
+        self._release_requested = True
+        self.release_pending = True
+        self._player.destroyed.connect(self._released)
+        self._player.blockSignals(True)
+        self._player.stop()
+        self._player.deleteLater()
+
+    def _released(self):
+        self.release_pending = False
+        self._player = None
 
     def setVolume(self, vol):
-        self.player.setVolume(vol)
+        self._volume = max(0, min(100, int(vol)))
+        if self._player is not None and not getattr(self, '_release_requested', False):
+            self._player.setVolume(self._volume)
 
 
 # -----------------------
@@ -773,6 +799,13 @@ class MidiPlayerThread(threading.Thread):
 # MP3 Player (VLC Based)
 # -----------------------
 class MP3Player(QObject):
+    def __new__(cls):
+        from megaoke.media.capabilities import vlc_usable
+        if not vlc_usable():
+            from megaoke.media.qt_media import QtAudioPlayer
+            return QtAudioPlayer()
+        return super().__new__(cls)
+
     def __init__(self):
         super().__init__()
         args = [
@@ -871,6 +904,15 @@ class MP3Player(QObject):
             self.playback_time_ms = 0.0
             self.last_reported_time = 0.0
 
+    def release(self):
+        if getattr(self, '_released_native', False):
+            return
+        self._released_native = True
+        self.position_timer.stop()
+        self.player.stop()
+        self.player.release()
+        self.vlc_instance.release()
+
     def set_channel_mode(self, mode):
         self.channel_mode = mode
         val = 1
@@ -963,6 +1005,7 @@ class MidiSFXPlayer(QObject):
     def __init__(self):
         super().__init__()
         self._thread: Optional[MidiPlayerThread] = None
+        self._watchers = []
         self._lock = threading.Lock()
         self._finished_requested.connect(self._invoke_finished_callback, Qt.QueuedConnection)
 
@@ -1048,6 +1091,8 @@ class MidiSFXPlayer(QObject):
                     on_finished()
 
         watcher = threading.Thread(target=_watcher, daemon=True, name="MidiSFX-Watcher")
+        self._watchers = [w for w in self._watchers if w.is_alive()]
+        self._watchers.append(watcher)
         watcher.start()
 
     def stop(self):

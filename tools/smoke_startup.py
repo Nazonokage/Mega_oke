@@ -17,11 +17,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("QT_MULTIMEDIA_PREFERRED_PLUGINS", "windowsmediafoundation")
+
 
 # Throwaway profile: no database configured, so the first-run prompt is exercised
 # and nothing is written to the developer's real settings/logs.
+_verification_root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.pir_tmp', 'verification')
+os.makedirs(_verification_root, exist_ok=True)
+tempfile.tempdir = _verification_root
 _PROFILE = tempfile.mkdtemp(prefix="megaoke_startup_")
+os.environ['MEGAOKE_CACHE_ROOT'] = os.path.join(_PROFILE, 'cache')
 os.environ["USERPROFILE"] = _PROFILE
 os.environ["HOME"] = _PROFILE
 
@@ -67,6 +71,15 @@ def main() -> int:
             _abort("FAILED: first-run prompt not shown", 1)
         print("[startup-smoke] OK", flush=True)
         QApplication.instance().quit()
+
+    original_guide = app_module.KaraokeApp.show_shortcut_guide
+    def guided(self):
+        guide = original_guide(self)
+        assert guide.isVisible(), 'first-use guide missing'
+        print('[startup-smoke] First-use guide visible', flush=True)
+        QTimer.singleShot(250, guide.reject)
+        return guide
+    app_module.KaraokeApp.show_shortcut_guide = guided
 
     original = app_module.KaraokeApp.maybe_prompt_for_database
 

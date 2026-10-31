@@ -15,6 +15,21 @@ class TestQueueManager(unittest.TestCase):
         self.assertEqual(self.queue.pop_next().code, "100")
         self.assertEqual(self.queue.codes(), ["200"])
 
+    def test_reorder_keeps_duplicate_reservations_and_their_identity(self):
+        first = self.queue.add('100')
+        middle = self.queue.add('200')
+        last = self.queue.add('100')
+        self.assertTrue(self.queue.reorder([last.slot_id, first.slot_id, middle.slot_id]))
+        self.assertEqual(self.queue.codes(), ['100', '100', '200'])
+        self.assertIs(self.queue.entries()[0], last)
+
+    def test_reorder_rejects_stale_or_incomplete_order(self):
+        first = self.queue.add('100')
+        second = self.queue.add('200')
+        for order in ([second.slot_id], [first.slot_id, first.slot_id], [first.slot_id, 999]):
+            self.assertFalse(self.queue.reorder(order))
+            self.assertEqual(self.queue.codes(), ['100', '200'])
+
     def test_priority_goes_to_front(self):
         self.queue.add("100")
         self.queue.add("200")

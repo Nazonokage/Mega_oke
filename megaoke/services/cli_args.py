@@ -1,3 +1,4 @@
+from megaoke.core.session_cache import create_session_cache
 """
 cli_args.py — MegaOke Command-Line Interface
 =============================================
@@ -145,6 +146,17 @@ def start_ipc_server(main_window):
     the main window is created.
     """
     import threading
+    from PyQt5.QtCore import QObject, pyqtSignal, Qt, pyqtSlot
+    class Dispatcher(QObject):
+        received = pyqtSignal(object)
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.received.connect(self.apply, Qt.QueuedConnection)
+        @pyqtSlot(object)
+        def apply(self, command):
+            if not getattr(main_window, '_closing', False):
+                apply_args_to_window(main_window, command)
+    main_window._ipc_dispatcher = Dispatcher(main_window)
 
     def _server_loop():
         try:
@@ -159,6 +171,7 @@ def start_ipc_server(main_window):
                     except socket.timeout:
                         continue
                     with conn:
+                        conn.settimeout(1.0)
                         try:
                             data = b""
                             while not data.endswith(b"\n"):
@@ -177,6 +190,7 @@ def start_ipc_server(main_window):
 
     main_window._ipc_running = True
     t = threading.Thread(target=_server_loop, daemon=True, name="IPC-Server")
+    main_window._ipc_thread = t
     t.start()
 
 
@@ -184,12 +198,9 @@ def _dispatch_ipc_on_main_thread(main_window, cmd: dict):
     """
     Route the IPC command back onto the Qt main thread via QTimer.singleShot.
     """
-    from PyQt5.QtCore import QTimer
-
-    def _apply():
-        apply_args_to_window(main_window, cmd)
-
-    QTimer.singleShot(0, _apply)
+    dispatcher = getattr(main_window, '_ipc_dispatcher', None)
+    if dispatcher is not None and not getattr(main_window, '_closing', False):
+        dispatcher.received.emit(cmd)
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +216,8 @@ def apply_args_to_window(win, args: dict):
 
     if "kill" in args:
         app_logger.log("[CLI] -kill received → exiting")
-        os._exit(0)
+        win.close()
+        return
 
     if "playsong" in args:
         code = str(args["playsong"])
@@ -281,7 +293,7 @@ def _do_clear_cache(win):
             shutil.rmtree(old)
         except Exception as e:
             print(f"[CLI] Cache clear error: {e}")
-    win.session_temp_dir = tempfile.mkdtemp(prefix="mgcache_")
+    win.session_temp_dir = create_session_cache()
     win.temp_midi_path   = os.path.join(win.session_temp_dir, "mgoka.dat")
     win.temp_mp3_path    = os.path.join(win.session_temp_dir, "mgokb.dat")
     win.temp_guide_path  = os.path.join(win.session_temp_dir, "mgokc.dat")

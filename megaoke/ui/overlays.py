@@ -43,6 +43,7 @@ The SettingsDialog should persist 'overlay_ui_style' just like it does for
 """
 
 from __future__ import annotations
+from megaoke.ui.panel_theme import PANEL_BACKGROUND, PLAYBACK_PANEL_HEIGHT, PLAYBACK_PANEL_BOTTOM
 import math
 import random
 from enum import Enum
@@ -495,7 +496,7 @@ class _DefaultRenderer:
         scale = overlay_scale
 
         box_w   = (w - margin_x * 2) / scale
-        box_h   = ((h * 0.46) / scale) if is_compact else ((h - h * 0.12 - h * 0.04) / scale)
+        box_h   = ((h * PLAYBACK_PANEL_HEIGHT) / scale) if is_compact else ((h - h * 0.12 - h * 0.04) / scale)
         box_w   = max(320.0, box_w)
 
         start_y = h * 0.10
@@ -877,7 +878,7 @@ class _DefaultRenderer:
         footer_font = fonts.get("footer", QFont("Arial", 11, QFont.Bold))
 
         # Panel glass background
-        panel_bg = QColor(10, 12, 20, 225)
+        panel_bg = PANEL_BACKGROUND
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         p.setBrush(QBrush(panel_bg))
@@ -1041,9 +1042,12 @@ class _DefaultRenderer:
         col_title_w  = max(60.0,  box_w - col_code_w - col_badge_w -
                            col_badge_gap - col_artist_w - pad * 2)
 
+        self._search_row_rects = []
         for i, item in enumerate(visible):
             cur_idx = start_idx + i
             ry = list_y + i * row_h
+            self._search_row_rects.append((cur_idx, p.worldTransform().mapRect(
+                QRectF(0, ry, box_w, row_h))))
             is_sel = (cur_idx == sel_idx)
 
             if is_sel:
@@ -1664,6 +1668,7 @@ class _LegacyRenderer:
         # Harvest pill screen rects from the painter after draw
         if hasattr(self.pr, '_last_pill_rects'):
             self._pill_rects = self.pr._last_pill_rects
+        self._search_row_rects = getattr(self.pr, '_search_row_rects', [])
 
     def paint_touch_popup(self, p: QPainter, w: float, h: float, song: dict) -> dict:
         """Legacy flat-pill styled action popup."""
@@ -1857,6 +1862,11 @@ class OverlayRenderer:
 
     def paint_search(self, p: QPainter, w: float, h: float):
         """Call from paintEvent when self.pr.search_active is True."""
+        playing = bool(self.pr.show_lyrics)
+        mode = 'PLAYING_SMALL' if playing else self.pr.search_mode
+        p.save()
+        if playing:
+            p.setClipRect(QRectF(0, 0, w, h * PLAYBACK_PANEL_BOTTOM))
         fonts = {
             "row":    self.pr.search_font_row,
             "head":   self.pr.search_head_font_large,
@@ -1864,7 +1874,7 @@ class OverlayRenderer:
         }
         self._renderer().paint_search(p, w, h,
                                       self.pr.search_data,
-                                      self.pr.search_mode,
+                                      mode,
                                       fonts,
                                       getattr(self.pr, "overlay_scale", 1.0))
         # Draw touch popup on top if active — use style-appropriate renderer
@@ -1872,10 +1882,14 @@ class OverlayRenderer:
             renderer = self._renderer()
             if hasattr(renderer, 'paint_touch_popup'):
                 self._touch_btn_rects = renderer.paint_touch_popup(
-                    p, w, h, self._touch_popup_song)
+                    p, w, h * PLAYBACK_PANEL_BOTTOM if playing else h, self._touch_popup_song)
             else:
                 self._touch_btn_rects = self._default.paint_touch_popup(
-                    p, w, h, self._touch_popup_song)
+                    p, w, h * PLAYBACK_PANEL_BOTTOM if playing else h, self._touch_popup_song)
+        if playing and self._touch_popup_active:
+            boundary = QRectF(0, 0, w, h * PLAYBACK_PANEL_BOTTOM)
+            self._touch_btn_rects = {k: rect.intersected(boundary) for k, rect in self._touch_btn_rects.items()}
+        p.restore()
 
     # ── Touch popup control ──────────────────────────────────────────────────
     def show_touch_popup(self, song: dict):
@@ -1944,55 +1958,15 @@ class OverlayRenderer:
         return None
 
     def hit_test_search_row(self, x: float, y: float) -> int | None:
-        """
-        Returns the result-list index of the row under (x,y), or None.
-        Mirrors the geometry of _draw_search_panel's row layout.
-        """
+        """Use the painted row geometry for both Default and Legacy styles."""
         if not self.pr.search_active:
             return None
-
-        scale     = getattr(self.pr, "overlay_scale", 1.0)
-        w         = float(self.pr.width())
-        h         = float(self.pr.height())
-        margin_x  = 46.0
-        start_y   = h * 0.10
-        is_compact = (self.pr.search_mode != "IDLE_LARGE")
-
-        box_w = max(320.0, (w - margin_x * 2) / scale)
-        box_h = ((h * 0.46) / scale) if is_compact else ((h - h * 0.12 - h * 0.04) / scale)
-
-        # Transform click into panel-local coords
-        lx = (x - margin_x) / scale
-        ly = (y - start_y)  / scale
-
-        if lx < 0 or lx > box_w or ly < 0 or ly > box_h:
+        if self.pr.show_lyrics and y >= self.pr.height() * PLAYBACK_PANEL_BOTTOM:
             return None
-
-        # Reproduce header / divider geometry from _draw_search_panel
-        pad      = 14.0 if is_compact else 22.0
-        elem_h   = 38.0 if is_compact else 52.0
-        header_h = elem_h + pad if is_compact else elem_h + pad * 2
-        div_y    = header_h + 2.0
-        footer_h = 52.0 if is_compact else 62.0
-        rows_vis = 5  if is_compact else 10
-        list_y   = div_y + 4.0
-        list_h   = box_h - list_y - footer_h - 6.0
-        row_h    = list_h / rows_vis
-
-        if ly < list_y or ly > list_y + list_h:
-            return None
-
-        sd       = self.pr.search_data
-        results  = sd.get("results", [])
-        sel_idx  = sd.get("selection", 0)
-
-        start_idx = search_window_start(sd, len(results), rows_vis)
-
-        row_i = int((ly - list_y) / row_h)
-        if 0 <= row_i < rows_vis:
-            abs_idx = start_idx + row_i
-            if 0 <= abs_idx < len(results):
-                return abs_idx
+        point = QPointF(x, y)
+        for index, rect in getattr(self._renderer(), '_search_row_rects', []):
+            if rect.contains(point):
+                return index
         return None
 
 
