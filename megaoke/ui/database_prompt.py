@@ -9,6 +9,8 @@ from PyQt5.QtWidgets import (
     QDialog, QDialogButtonBox, QLabel, QVBoxLayout, QWidget,
 )
 
+import os
+
 ACTION_BROWSE = "browse"
 ACTION_IMPORT = "import"
 ACTION_SKIP = "skip"
@@ -22,7 +24,6 @@ class DatabasePromptDialog(QDialog):
         self.action = ACTION_SKIP
         self.setWindowTitle("Find your song database")
         self.setMinimumWidth(560)
-        self.setModal(True)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 20, 22, 16)
@@ -44,6 +45,8 @@ class DatabasePromptDialog(QDialog):
         layout.addWidget(body)
 
         path_text = current_folder.strip() or "(no folder selected yet)"
+        if current_folder.strip() and not os.path.isdir(current_folder):
+            path_text += "   [folder not found]"
         self.path_label = QLabel(f"Current folder: {path_text}")
         self.path_label.setWordWrap(True)
         self.path_label.setStyleSheet("color: #888;")
@@ -79,7 +82,23 @@ class DatabasePromptDialog(QDialog):
 
     @classmethod
     def ask(cls, parent: QWidget = None, current_folder: str = "") -> str:
-        """Show the dialog; return ACTION_BROWSE / ACTION_IMPORT / ACTION_SKIP."""
+        """Show the dialog modally; return ACTION_BROWSE / IMPORT / SKIP."""
         dialog = cls(current_folder, parent)
         dialog.exec_()
         return dialog.action
+
+
+def open_non_modal(parent: QWidget, current_folder: str, on_action) -> DatabasePromptDialog:
+    """Show the prompt without blocking the caller.
+
+    First-run safety: this used to be called with exec_() while the main window
+    was still hidden (during splash.finish()), so the dialog was parented to an
+    invisible window and the app never got to show itself. A non-modal window
+    cannot block startup, and the operator can ignore it and use F9/F10 instead.
+    """
+    dialog = DatabasePromptDialog(current_folder, parent)
+    dialog.finished.connect(lambda _result=0: on_action(dialog.action))
+    dialog.show()
+    dialog.raise_()
+    dialog.activateWindow()
+    return dialog

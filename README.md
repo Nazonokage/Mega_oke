@@ -95,6 +95,10 @@ Runs:
 2. `python tools/smoke_ui.py` — builds the real `KaraokeApp` with Qt's
    `offscreen` platform and paints one frame. This is the gate that catches a
    broken `build_ui()`/`apply_settings()` chain.
+3. `python tools/smoke_startup.py` — runs the **actual entry point**
+   (`_main_inner`: splash, database attempt, intro, IPC server, show, event
+   loop) offscreen and asserts the main window and first-run prompt appear.
+   It exists because a bug inside `_main_inner` once slipped past gate 2.
 
 The suite redirects `USERPROFILE`/`HOME` to a temp folder, so it never touches
 your real settings, logs or credits.

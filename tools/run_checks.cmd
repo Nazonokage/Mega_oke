@@ -13,6 +13,10 @@ set "QT_QPA_PLATFORM=offscreen"
 python tools\smoke_ui.py
 if errorlevel 1 goto :failed
 
+echo == startup smoke (real entry point) ==
+python tools\smoke_startup.py
+if errorlevel 1 goto :failed
+
 echo == all checks passed ==
 exit /b 0
 

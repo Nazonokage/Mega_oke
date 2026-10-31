@@ -14,5 +14,9 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 python tools\smoke_ui.py
 if ($LASTEXITCODE -ne 0) { Write-Host 'UI SMOKE FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
 
+Write-Host '== startup smoke (real entry point) ==' -ForegroundColor Cyan
+python tools\smoke_startup.py
+if ($LASTEXITCODE -ne 0) { Write-Host 'STARTUP SMOKE FAILED' -ForegroundColor Red; exit $LASTEXITCODE }
+
 Write-Host '== all checks passed ==' -ForegroundColor Green
 exit 0

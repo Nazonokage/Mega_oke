@@ -3328,33 +3328,50 @@ class KaraokeApp(QWidget):
 
         return find_index_file(folder_path)
 
-    def _maybe_prompt_for_database(self, reason=""):
-        """Schedule the 'where is the database?' prompt without blocking startup."""
+    def maybe_prompt_for_database(self):
+        """First-run only: offer to locate or import a database.
+
+        Called from _main_inner *after* the window is shown, and deliberately
+        non-blocking: an earlier version ran a modal exec_() from a timer that
+        fired during splash.finish(), i.e. before showMaximized(), which left the
+        dialog parented to a hidden window and the app apparently frozen.
+        """
         if getattr(self, '_db_prompt_shown', False) or self.song_database:
             return
+        if QApplication.activeModalWidget() is not None:
+            return
         self._db_prompt_shown = True
-        if reason:
-            self.log_to_status(f"Song database unavailable ({reason}) - asking operator.")
-        QTimer.singleShot(300, self.prompt_for_song_database)
 
-    def prompt_for_song_database(self):
-        """Let the operator locate an existing database, or import songs to make one."""
-        from megaoke.db.locate import inspect_database_folder
-        from megaoke.ui.database_prompt import (
-            ACTION_BROWSE, ACTION_IMPORT, ACTION_SKIP, DatabasePromptDialog,
+        from megaoke.ui.database_prompt import open_non_modal
+
+        self.log_to_status("No song database loaded - asking operator for a folder.")
+        self._db_prompt = open_non_modal(
+            self, self.settings.get('idx_folder_path', ''),
+            self._on_database_prompt_closed,
         )
 
-        current = self.settings.get('idx_folder_path', '')
-        action = DatabasePromptDialog.ask(self, current)
+    def _on_database_prompt_closed(self, action):
+        """Handle the operator's choice from the first-run database prompt."""
+        from megaoke.db.locate import inspect_database_folder
+        from megaoke.ui.database_prompt import ACTION_BROWSE, ACTION_IMPORT, ACTION_SKIP
+
         if action == ACTION_SKIP:
             self.log_to_status(
                 "No song database loaded. Press F10 to import songs, or F9 to set the folder.")
             return
 
+        current = self.settings.get('idx_folder_path', '')
         folder = current if os.path.isdir(current) else ""
         if action == ACTION_BROWSE or not folder:
+            # Start the picker near the last known location when possible (sites
+            # often move the database to another drive, leaving a stale path).
+            start_dir = folder
+            if not start_dir and current:
+                parent = os.path.dirname(os.path.normpath(current))
+                if os.path.isdir(parent):
+                    start_dir = parent
             folder = QFileDialog.getExistingDirectory(
-                self, "Select the folder that contains megidx.idx and megmid", folder)
+                self, "Select the folder that contains megidx.idx and megmid", start_dir)
             if not folder:
                 self.log_to_status("No folder selected - song database still not set.")
                 return
@@ -3412,7 +3429,6 @@ class KaraokeApp(QWidget):
         folder_path = self.settings.get('idx_folder_path', '')
         if not folder_path or not os.path.isdir(folder_path):
             self.log_to_status("No valid IDX folder set in settings.")
-            self._maybe_prompt_for_database("no folder configured")
             return
 
         idx_path = self._find_song_index_path(folder_path)
@@ -3486,7 +3502,6 @@ class KaraokeApp(QWidget):
             else:
                 self.db_is_encrypted = False
                 self.log_to_status("No Song Index file found in folder.")
-                self._maybe_prompt_for_database("no index file in folder")
 
             if mid_path:
                 self.log_to_status(
@@ -8433,7 +8448,8 @@ def _main_inner():
     start_ipc_server(win)
 
     if _startup_args:
-        from PyQt5.QtCore import QTimer
+        # QTimer comes from the module-level PyQt5.QtCore import; a local
+        # "from ... import QTimer" here would shadow it for the whole function.
         QTimer.singleShot(500, lambda: apply_args_to_window(win, _startup_args))
 
     startup_behavior = win.settings.get('startup_behavior', 'Maximized')
@@ -8446,6 +8462,10 @@ def _main_inner():
 
     win.activateWindow()
     win.setFocus()
+
+    # First-run UX: only after the window is actually on screen. Scheduled (not
+    # called) so it runs inside the main event loop, never during splash.finish().
+    QTimer.singleShot(800, win.maybe_prompt_for_database)
 
     try:
         sys.exit(app.exec_())

@@ -5,13 +5,14 @@ without a test noticing.
 """
 import unittest
 
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QWidget
 
 from megaoke.ui.database_prompt import (
     ACTION_BROWSE,
     ACTION_IMPORT,
     ACTION_SKIP,
     DatabasePromptDialog,
+    open_non_modal,
 )
 
 _app = None
@@ -68,6 +69,38 @@ class TestDatabasePromptDialog(unittest.TestCase):
         dialog = DatabasePromptDialog()
         dialog.set_current_folder(r"D:\songs")
         self.assertIn(r"D:\songs", dialog.path_label.text())
+
+    def test_missing_folder_is_flagged(self):
+        dialog = DatabasePromptDialog(r"C:\definitely\not\here")
+        self.assertIn("folder not found", dialog.path_label.text())
+
+
+class TestNonModalOpen(unittest.TestCase):
+    """The first-run prompt must never block startup (regression: it did)."""
+
+    def setUp(self):
+        qapp()
+        self.parent = QWidget()
+        self.received = []
+
+    def tearDown(self):
+        self.parent.deleteLater()
+
+    def test_returns_immediately_and_is_not_modal(self):
+        dialog = open_non_modal(self.parent, "", self.received.append)
+        self.assertFalse(dialog.isModal())
+        self.assertTrue(dialog.isVisible())
+        dialog.reject()
+
+    def test_action_is_delivered_to_callback(self):
+        dialog = open_non_modal(self.parent, "", self.received.append)
+        dialog.btn_browse.click()
+        self.assertEqual(self.received, [ACTION_BROWSE])
+
+    def test_closing_the_window_reports_skip(self):
+        dialog = open_non_modal(self.parent, "", self.received.append)
+        dialog.reject()
+        self.assertEqual(self.received, [ACTION_SKIP])
 
 
 if __name__ == "__main__":
