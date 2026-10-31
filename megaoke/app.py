@@ -3216,6 +3216,15 @@ class KaraokeApp(QWidget):
         max_height = RESOLUTION_PRESETS.get(res_key, 720)
         self.painter.aspect_ratio_mode = self.settings.get('aspect_ratio', '16:9')
 
+        # Say it out loud when MV folders exist but the background type ignores
+        # them (this is the "the MV won't load" case: nothing is ever started).
+        from megaoke.media.capabilities import bgv_hint
+
+        hint = bgv_hint(self.painter.bg_type,
+                        self.settings.get('background_video_folders'))
+        if hint:
+            self.log_to_status(hint)
+
         self.start_video_playback(force_restart=True, max_height=max_height,
                                   show_overlay=False)
 

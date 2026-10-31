@@ -46,6 +46,24 @@ def audio_available() -> bool:
     return vlc_usable()
 
 
+VIDEO_BG_TYPES = ("Background Video (Mixed)", "Background Video (By Folders)")
+
+
+def bgv_hint(bg_type: str, folders) -> str:
+    """Explain why no MV shows even though video folders are configured.
+
+    A site configures BGV folders, restores defaults (Background Type =
+    'Solid Color'), and then reports "the MV won't load" - the app never even
+    starts a decoder. This turns that into a one-line, actionable message.
+    """
+    if not folders:
+        return ""
+    if bg_type in VIDEO_BG_TYPES or bg_type == "Camera":
+        return ""
+    return (f"Background Type is '{bg_type}' - set it to 'Background Video (Mixed)' "
+            f"or 'Background Video (By Folders)' in Settings (F9) to show the MVs.")
+
+
 def describe() -> str:
     """One line for the status bar / diagnostics."""
     backend = video_backend()

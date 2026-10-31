@@ -19,10 +19,10 @@ PyQt5-Qt5==5.15.2          # Qt 5.15.2 — matches how resources_rc.py was gener
 PyQt5-sip==12.15.0
 
 # ---- Media -----------------------------------------------------------
-# python-vlc is only the binding. The runtime libvlc must be 3.0.x:
-# the code uses the VLC 3 video_set_callbacks API, NOT the VLC 4 API.
-# Ship libvlc.dll + libvlccore.dll + plugins/ (see PACKAGING_PLAN.md §3).
-python-vlc==3.0.21203
+# Video does NOT need VLC: megaoke/media/capabilities.py picks VLC when libvlc
+# can start, otherwise OpenCV (below). python-vlc is therefore optional and only
+# needed for MP3/intro audio. Kept pinned for machines that do use it.
+# python-vlc==3.0.21203
 
 # ---- MIDI ------------------------------------------------------------
 # mido ships a pure-ctypes "win32" backend (winmm), so python-rtmidi is

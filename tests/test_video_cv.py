@@ -99,6 +99,26 @@ class TestOpenCvVideo(unittest.TestCase):
         self.assertTrue(messages, "a missing file must report a failure")
 
 
+class TestBackgroundTypeHint(unittest.TestCase):
+    """'The MV won't load' was really 'Background Type is Solid Color'."""
+
+    def test_no_hint_without_folders(self):
+        self.assertEqual(capabilities.bgv_hint("Solid Color", []), "")
+
+    def test_no_hint_when_video_mode_is_active(self):
+        folders = [r"E:\videos"]
+        for bg_type in capabilities.VIDEO_BG_TYPES:
+            self.assertEqual(capabilities.bgv_hint(bg_type, folders), "")
+
+    def test_no_hint_in_camera_mode(self):
+        self.assertEqual(capabilities.bgv_hint("Camera", [r"E:\videos"]), "")
+
+    def test_hint_explains_where_to_change_it(self):
+        hint = capabilities.bgv_hint("Solid Color", [r"E:\videos"])
+        self.assertIn("Settings (F9)", hint)
+        self.assertIn("Background Video", hint)
+
+
 class TestBackendSelection(unittest.TestCase):
     def test_video_available_with_opencv_only(self):
         original = capabilities.video_backend
