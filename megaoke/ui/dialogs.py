@@ -3949,7 +3949,7 @@ class AboutDialog(QDialog):
             "MegaOke 27.3.67\n"
             "Offline Karaoke MIDI Platform\n"
             " \n"
-            "BGV driver made by VLC © VideoLAN\n"
+            "Built-in audio and video playback\n"
             "MIDI audio engine by BASSMIDI\n"
             " \n"
             "© 2025, 2026 - 2027 All rights reserved.\n"

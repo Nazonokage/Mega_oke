@@ -8900,7 +8900,8 @@ def _main_inner():
     try:
         if HAVE_MIDO:
             print("[Init] Warming up MIDI subsystem...")
-            mido.get_output_names()
+            from megaoke.media.audio import get_output_names
+            get_output_names()
     except Exception as e:
         print(f"[Init] MIDI Warmup warning: {e}")
 

@@ -247,9 +247,9 @@ class BASS_DX8_CHORUS(ctypes.Structure):
         ("fDepth",     ctypes.c_float),
         ("fFeedback",  ctypes.c_float),
         ("fFrequency", ctypes.c_float),
-        ("lWaveform",  ctypes.c_long),
+        ("lWaveform",  ctypes.c_uint32),
         ("fDelay",     ctypes.c_float),
-        ("lPhase",     ctypes.c_long),
+        ("lPhase",     ctypes.c_uint32),
     ]
 
 
@@ -292,7 +292,7 @@ class BASS_DX8_ECHO(ctypes.Structure):
         ("fFeedback",    ctypes.c_float),  # Feedback %   0 .. 100
         ("fLeftDelay",   ctypes.c_float),  # Left delay ms  1 .. 2000
         ("fRightDelay",  ctypes.c_float),  # Right delay ms 1 .. 2000
-        ("lPanDelay",    ctypes.c_long),   # Pan delay flag (0 or 1)
+        ("lPanDelay",    ctypes.c_uint32),   # Pan delay flag (0 or 1)
     ]
 
 
@@ -303,9 +303,9 @@ class BASS_DX8_FLANGER(ctypes.Structure):
         ("fDepth",     ctypes.c_float),  # Depth %        0 .. 100
         ("fFeedback",  ctypes.c_float),  # Feedback %   -99 .. 99
         ("fFrequency", ctypes.c_float),  # LFO rate Hz    0 .. 10
-        ("lWaveform",  ctypes.c_long),   # 0=triangle, 1=sine
+        ("lWaveform",  ctypes.c_uint32),   # 0=triangle, 1=sine
         ("fDelay",     ctypes.c_float),  # Delay ms       0 .. 4
-        ("lPhase",     ctypes.c_long),   # Phase offset   0-4
+        ("lPhase",     ctypes.c_uint32),   # Phase offset   0-4
     ]
 
 
@@ -329,7 +329,7 @@ def _find_lib(base_names: List[str]) -> Optional[str]:
     # 1. Beside the .exe (_APP_ROOT) — where DLLs ship in production
     # 2. PyInstaller temp extraction dir (_MEIPASS) — for bundled DLLs
     # 3. System PATH via ctypes.util.find_library — fallback for dev machines
-    search_dirs = [_APP_ROOT]
+    search_dirs = [path for path in (os.environ.get('MEGAOKE_BASS_LIBRARY_DIR'), _APP_ROOT) if path]
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass and meipass not in search_dirs:
         search_dirs.append(meipass)
@@ -338,13 +338,17 @@ def _find_lib(base_names: List[str]) -> Optional[str]:
     for name in base_names:
         for d in search_dirs:
             candidates.append(os.path.join(d, name))
-        found = ctypes.util.find_library(name.split(".")[0])
-        if found:
-            candidates.append(found)
 
     for c in candidates:
         if os.path.exists(c):
             return c
+    for name in base_names:
+        stem = name.split('.')[0]
+        if sys.platform != 'win32' and stem.startswith('lib'):
+            stem = stem[3:]
+        found = ctypes.util.find_library(stem)
+        if found:
+            return found  # A loader-resolved soname need not be an absolute path.
     return None
 
 
@@ -1540,7 +1544,7 @@ class BassMidiDriver:
                 fFeedback   = ctypes.c_float(max(0.0, min(100.0, float(cfg.get("echo_feedback",   25.0))))),
                 fLeftDelay  = ctypes.c_float(max(1.0, min(2000.0, float(cfg.get("echo_left_delay", 333.0))))),
                 fRightDelay = ctypes.c_float(max(1.0, min(2000.0, float(cfg.get("echo_right_delay", 333.0))))),
-                lPanDelay   = ctypes.c_long(1 if cfg.get("echo_pan_delay", False) else 0),
+                lPanDelay   = ctypes.c_uint32(1 if cfg.get("echo_pan_delay", False) else 0),
             )
             for port_idx in range(2):
                 s = self._stream[port_idx]
@@ -1569,9 +1573,9 @@ class BassMidiDriver:
                 fDepth     = ctypes.c_float(max(0.0,   min(100.0, float(cfg.get("fl_depth",     100.0))))),
                 fFeedback  = ctypes.c_float(max(-99.0, min(99.0,  float(cfg.get("fl_feedback",  0.0))))),
                 fFrequency = ctypes.c_float(max(0.0,   min(10.0,  float(cfg.get("fl_frequency", 0.25))))),
-                lWaveform  = ctypes.c_long(1),   # sine
+                lWaveform  = ctypes.c_uint32(1),   # sine
                 fDelay     = ctypes.c_float(max(0.0,   min(4.0,   float(cfg.get("fl_delay",     2.0))))),
-                lPhase     = ctypes.c_long(0),
+                lPhase     = ctypes.c_uint32(0),
             )
             for port_idx in range(2):
                 s = self._stream[port_idx]

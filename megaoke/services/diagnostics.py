@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QPushButton, QLabel,
                              QSplitter, QWidget, QFrame)
 from PyQt5.QtCore import Qt, QObject, pyqtSignal, QTimer, QUrl
 from PyQt5.QtGui import QIcon, QFont, QColor, QTextCursor, QDesktopServices, QPixmap
-from megaoke.core.config import PLF_DIR, HAVE_VLC
+from megaoke.core.config import PLF_DIR
 from megaoke.media.audio import MidiPlayerThread, MP3Player, MidiSFXPlayer
 from megaoke.resources import resources_rc
 from megaoke.core.licensing import LicenseManager
@@ -403,9 +403,9 @@ class DiagnosticDialog(QDialog):
         grp_sys = QGroupBox("System Checks")
         vbox_sys = QVBoxLayout(grp_sys)
 
-        btn_vlc = QPushButton("Check Library Status")
-        btn_vlc.clicked.connect(self.check_vlc)
-        vbox_sys.addWidget(btn_vlc)
+        btn_media = QPushButton("Check Playback Status")
+        btn_media.clicked.connect(self.check_media)
+        vbox_sys.addWidget(btn_media)
 
         btn_remote = QPushButton("Check Smart Link (Server)")
         btn_remote.clicked.connect(self.check_remote)
@@ -627,23 +627,11 @@ class DiagnosticDialog(QDialog):
         except Exception as e:
             QMessageBox.critical(self, "MP3 Error", str(e))
 
-    def check_vlc(self):
-        if HAVE_VLC:
-            from megaoke.media import vlc_runtime
-
-            version = vlc_runtime.version()
-            if version:
-                QMessageBox.information(self, "Library Status",
-                    f"Library VLC is LOADED.\nVersion: {version}")
-                app_logger.log(f"[Diag] VLC OK — version {version}")
-            else:
-                QMessageBox.warning(self, "VLC Issue",
-                    "VLC imported but failed to initialise the library.")
-                app_logger.log("[Diag] VLC init error")
-        else:
-            QMessageBox.critical(self, "VLC Status",
-                "VLC module NOT found or DLLs missing.")
-            app_logger.log("[Diag] VLC not available")
+    def check_media(self):
+        from megaoke.media.capabilities import describe
+        status = describe()
+        QMessageBox.information(self, 'Playback Status', status)
+        app_logger.log(f'[Diag] {status}')
 
     def check_remote(self):
         if hasattr(self.main_window, 'remote_thread') and self.main_window.remote_thread:

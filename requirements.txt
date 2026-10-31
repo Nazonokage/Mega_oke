@@ -19,9 +19,8 @@ PyQt5-Qt5==5.15.2          # Qt 5.15.2 — matches how resources_rc.py was gener
 PyQt5-sip==12.15.0
 
 # ---- Media -----------------------------------------------------------
-# Video does NOT need VLC: megaoke/media/capabilities.py picks VLC when libvlc
-# can start, otherwise OpenCV (below). python-vlc is therefore optional and only
-# needed for MP3/intro audio. Kept pinned for machines that do use it.
+# VLC is optional. Qt handles audio/audible video when VLC is unavailable;
+# OpenCV handles muted backgrounds. Linux also needs OS Qt/GStreamer libraries.
 # python-vlc==3.0.21203
 
 # ---- MIDI ------------------------------------------------------------
@@ -38,16 +37,17 @@ pycryptodome==3.21.0
 # Remove any line you do not want in the product build.
 # opencv-python is no longer just the camera: it is also the **video decoder
 # fallback** when libvlc cannot start (no VLC install, or a broken one). Video
-# works without VLC; only the video's own audio track and MP3 need it.
-opencv-python==4.10.0.84   # cv2  — video fallback + camera background
+# works without VLC; native Qt handles audible media.
+opencv-python==4.10.0.84; sys_platform == "win32"  # video + camera
+opencv-python-headless==4.10.0.84; sys_platform != "win32"  # PyQt owns the GUI; avoid conflicting Qt plugins
 websockets==12.0           #      — Smart Link phone remote (handler takes 1 arg)
-pygrabber==0.2             #      — friendly camera names in Settings
-WMI==1.5.1                 #      — camera enumeration fallback
+pygrabber==0.2; sys_platform == "win32"  # Windows camera names
+WMI==1.5.1; sys_platform == "win32"      # Windows camera enumeration fallback
 
 # ---- Lyric romanization (optional, per language) ---------------------
 pypinyin==0.53.0           # Chinese pinyin / ruby
-korean-romanizer==1.0.0    # Korean
-pykakasi==2.2.1            # Japanese
+korean-romanizer==0.28.0   # Korean
+pykakasi==2.3.0            # Japanese; no deprecated pkg_resources dependency
 
 # ---- Build only (not shipped inside the app) -------------------------
 # pyinstaller==6.11.1

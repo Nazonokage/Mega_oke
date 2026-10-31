@@ -54,7 +54,6 @@ try:
     HAVE_VLC = True
 except ImportError:
     HAVE_VLC = False
-    print("Warning: python-vlc not found. MP3 playback will not work.")
 
 
 # -----------------------

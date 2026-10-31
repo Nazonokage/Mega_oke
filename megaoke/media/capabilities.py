@@ -86,13 +86,6 @@ def bgv_hint(bg_type: str, folders) -> str:
 
 def describe() -> str:
     """One line for the status bar / diagnostics."""
-    backend = video_backend()
-    parts = []
-    if backend == "vlc":
-        parts.append("video: VLC")
-    elif backend == "opencv":
-        parts.append("video: OpenCV (silent)")
-    else:
-        parts.append("video: unavailable")
-    parts.append("MP3: VLC" if vlc_usable() else ("MP3: Qt" if audio_available() else "MP3: unavailable"))
-    return " | ".join(parts)
+    video = 'ready' if video_available() else 'unavailable'
+    audio = 'ready' if audio_available() else 'unavailable'
+    return f'Background video: {video} | Audio playback: {audio}'

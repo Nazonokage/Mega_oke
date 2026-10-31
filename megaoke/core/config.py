@@ -165,4 +165,3 @@ try:
 except ImportError:
     vlc = None
     HAVE_VLC = False
-    print("[Config] python-vlc not found - video/MP3 playback disabled")

@@ -18,7 +18,7 @@ class TestCandidates(unittest.TestCase):
         self.assertEqual(len(paths), 3)
         self.assertTrue(paths[0].endswith("megaoke.json"))
         self.assertTrue(paths[1].endswith("settings.json"))
-        self.assertIn("MegaOke", paths[1])
+        self.assertEqual(paths[1], os.path.join(settings_store.user_data_dir(), "settings.json"))
         self.assertTrue(paths[2].endswith("megaoke_settings.json"))
 
     def test_user_data_dir_is_per_user(self):

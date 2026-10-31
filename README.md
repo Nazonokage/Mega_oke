@@ -100,20 +100,17 @@ licensing: anyone with the machine can read the key.
 
 ---
 
-## Video & audio backends (VLC is optional)
+## Built-in playback
 
-| What | Backend | Install needed |
-|---|---|---|
-| Background video / MTV / per-song video frames | VLC if libvlc can actually start, otherwise **OpenCV** (`cv2`, already in `requirements.txt`) | **none** — video works without VLC |
-| A video's own audio track, and MP3 / intro audio | VLC when usable, otherwise native Qt/Windows media | no VLC installation required; file support depends on Windows codecs |
+Background video uses the Python OpenCV decoder, while audio and audible video
+use Qt's native media service. Built-in MIDI synthesis uses the bundled engine
+and a General MIDI SoundFont. No separate media player or virtual MIDI routing
+application is required. Native Qt uses stereo when left/right channel routing
+is unsupported, and media compatibility depends on the OS codecs.
 
-The decoder is chosen at runtime (`megaoke/media/capabilities.py`): a broken VLC
-install (e.g. a `libvlc.dll` without its `plugins` folder) is skipped instead of
-being trusted. `video_cv.py` decodes with OpenCV and is silent by design;
-background videos are muted anyway.
-
-VLC remains optional for additional codecs and left/right vocal-channel routing.
-The native Qt fallback uses stereo when channel routing is unsupported.
+Linux setup, the prepared Kali launcher, and measured test results are documented
+in [docs/LINUX_TESTING.md](docs/LINUX_TESTING.md). Minimal Linux installations need
+standard GUI/audio libraries in addition to Python packages.
 
 Search, Settings, and Up next stay available at the top right. Click another
 button to switch directly without closing the current panel first. Up next has

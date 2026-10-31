@@ -43,8 +43,6 @@ def is_usable() -> bool:
             instance = vlc.Instance("--quiet")
             if instance is None:
                 _usable = False
-                print("[VLC] libvlc cannot start: VLC's 'plugins' folder is missing or "
-                      "incomplete. Using native Qt audio/video and OpenCV instead.")
             else:
                 _usable = True
                 instance.release()
@@ -99,7 +97,6 @@ def prepare(force: bool = False) -> str:
         os.environ.pop("VLC_PLUGIN_PATH", None)
         os.environ.pop("PYTHON_VLC_LIB_PATH", None)
         os.environ[_BASE_ENV] = base
-        print(f"[VLC] No bundled VLC folder; using the system VLC install ({base})")
         return base
 
     plugin_dir = os.path.join(base, "plugins")
@@ -109,9 +106,8 @@ def prepare(force: bool = False) -> str:
         try:
             with zipfile.ZipFile(zip_path, "r") as archive:
                 archive.extractall(base)
-            print(f"[VLC] Extracted plugins from {zip_path}")
         except (OSError, zipfile.BadZipFile) as exc:
-            print(f"[VLC] Could not extract plugins: {exc}")
+            print(f"[Media] Optional decoder setup failed: {exc}")
 
     libvlc = os.path.join(base, _LIB_NAME)
     if os.path.isfile(libvlc):
@@ -122,5 +118,4 @@ def prepare(force: bool = False) -> str:
 
     _prepared = True
     os.environ[_BASE_ENV] = base
-    print(f"[VLC] Using bundled VLC from {base}")
     return base

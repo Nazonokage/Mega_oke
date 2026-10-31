@@ -160,3 +160,12 @@ Validation: 244 tests passed, including native audio/video subprocess checks and
 Moved the song-added message into the top gutter above Search/Setup, left of the navigation controls. The search text field stays clear. Up next keeps its inline message when open. Remove selected also supports Delete while the queue window is active; it targets the reservation slot, leaving any other copy of the same song intact.
 
 Validation: 267 tests passed, including notification bounds at 854×480, 1280×720 and 1920×1080, Delete-key routing, and removal of a selected duplicate.
+
+## Native Linux verification — 2026-11-01
+
+- Prepared an isolated CPython 3.11 environment on fresh Kali WSL2 with WSLg display/audio, standard OS media/GUI libraries, native synth libraries, and a General MIDI SoundFont.
+- Fixed Windows-only dependency markers, nonexistent Korean dependency pin, outdated Japanese dependency reliance on removed pkg_resources, and the conflicting OpenCV Qt bundle on Linux.
+- Corrected BASS effects structures to fixed 32-bit fields, added native-library directory support and Linux soname discovery, and repaired Windows-style folder names when loading profiles on Linux.
+- Playback diagnostics now describe feature readiness rather than requiring the user to know backend names. Startup device discovery includes built-in MIDI ports.
+- 270 tests passed on Linux and Windows. Linux GUI and first-use startup checks passed. Real-library smoke loaded 35,157 songs and verified actual MIDI output, both synth ports, nonzero audio levels, parsed lyrics, background-video frames, rendering, and clean shutdown.
+- Added tools/run_linux.sh, tools/wsl_alsa.conf, tools/smoke_linux_playback.py, and docs/LINUX_TESTING.md. Linux profile settings are separate from Windows settings. Physical Linux audio/microphone/hardware checks remain outside this WSL run.

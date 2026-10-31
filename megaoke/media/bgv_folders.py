@@ -26,7 +26,8 @@ def find_replacement(folder, roots):
     """Find a directory with the same basename under any of ``roots``."""
     if not folder:
         return ""
-    name = os.path.basename(os.path.normpath(str(folder))).lower()
+    # Saved Windows paths can be carried into a Linux/WSL profile.
+    name = str(folder).replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].lower()
     if not name:
         return ""
     for root in roots or []:
