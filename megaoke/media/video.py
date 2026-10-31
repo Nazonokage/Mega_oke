@@ -196,6 +196,24 @@ class VideoWorker(QThread):
         # Tumawag ng apply agad para sa live switching
         self._apply_audio_channel()
 
+    def set_paused(self, paused: bool) -> None:
+        """Freeze/unfreeze playback (the run loop also honours hold_paused)."""
+        self.hold_paused = bool(paused)
+        if self.player:
+            try:
+                self.player.set_pause(1 if paused else 0)
+            except Exception:
+                pass
+
+    def seek_relative_ms(self, delta_ms: int) -> None:
+        """Skip forward/back in the current clip."""
+        if not self.player:
+            return
+        try:
+            self.player.set_time(max(0, self.player.get_time() + int(delta_ms)))
+        except Exception:
+            pass
+
     def set_volume(self, vol):
         """Called from Main Thread to change MTV audio volume dynamically."""
         self.current_volume = max(0, min(100, vol))

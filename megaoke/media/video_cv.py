@@ -35,6 +35,7 @@ class CvVideoWorker(QThread):
         self.active = True
         self.hold_paused = False
         self.frame_pending = False
+        self._seek_request = None          # (mode, value) applied on the decode thread
 
     # -- interface parity with the VLC worker --------------------------------
     def set_channel(self, val):
@@ -42,6 +43,14 @@ class CvVideoWorker(QThread):
 
     def set_volume(self, vol):
         self.current_volume = max(0, min(100, vol))
+
+    def set_paused(self, paused: bool) -> None:
+        """Freeze/unfreeze decoding; safe from the UI thread."""
+        self.hold_paused = bool(paused)
+
+    def seek_relative_ms(self, delta_ms: int) -> None:
+        """Skip forward/back. Applied on the decode thread, not here."""
+        self._seek_request = ("relative", int(delta_ms))
 
     def request_stop(self):
         """Non-blocking stop - safe from the UI thread."""
@@ -81,6 +90,18 @@ class CvVideoWorker(QThread):
 
         try:
             while self.active:
+                seek = self._seek_request
+                if seek is not None:
+                    self._seek_request = None
+                    try:
+                        mode, value = seek
+                        position = capture.get(cv2.CAP_PROP_POS_MSEC)
+                        target = position + value if mode == "relative" else value
+                        capture.set(cv2.CAP_PROP_POS_MSEC, max(0.0, target))
+                        next_at = time.perf_counter()
+                    except Exception as exc:
+                        print(f"[Video] seek failed: {exc}")
+
                 if self.hold_paused:
                     self.msleep(30)
                     next_at = time.perf_counter()

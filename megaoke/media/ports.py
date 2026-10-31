@@ -71,3 +71,9 @@ class VideoSource(Protocol):
 
     def set_channel(self, channel: int) -> None:
         """1 = stereo, 2 = mixed, 3 = left, 4 = right (multiplex karaoke)."""
+
+    def set_paused(self, paused: bool) -> None:
+        """Freeze/unfreeze playback from the UI thread."""
+
+    def seek_relative_ms(self, delta_ms: int) -> None:
+        """Skip forward (positive) or back (negative) within the clip."""

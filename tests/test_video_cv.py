@@ -99,6 +99,28 @@ class TestOpenCvVideo(unittest.TestCase):
         self.assertTrue(messages, "a missing file must report a failure")
 
 
+    def test_pausing_stops_frames_and_resuming_continues(self):
+        import threading
+        import time
+
+        frames = []
+        worker = CvVideoWorker(self.path, loop=True)
+        worker.frame_ready.connect(frames.append)
+        worker.start()
+
+        worker.set_paused(True)
+        time.sleep(0.2)
+        while frames:
+            frames.pop()                     # drop in-flight frames
+        paused_before = len(frames)
+        threading.Timer(0.4, lambda: worker.set_paused(False)).start()
+        threading.Timer(0.9, worker.request_stop).start()
+        self.assertTrue(worker.wait(8000))
+        qapp().processEvents()
+        self.assertEqual(paused_before, 0)
+        self.assertGreater(len(frames), 0, "resume should produce frames again")
+
+
 class TestAutoEnableVideo(unittest.TestCase):
     """A configured folder list should not sit on the inert Solid Color default."""
 

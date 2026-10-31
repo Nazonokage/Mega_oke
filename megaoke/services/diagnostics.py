@@ -51,39 +51,64 @@ class AppLogger(QObject):
         self._max_buffer = 2000       # Larger buffer for crash diagnostics
         self._open_default_log_file()
 
+    def _log_dir_candidates(self):
+        """Where a log file may live, best first.
+
+        Documents is the historical location, but it is often read-only (migrated
+        profile, restricted token, kiosk account). Falling back keeps the log -
+        and the crash report - available instead of printing "Permission denied".
+        """
+        candidates = [os.path.join(os.path.expanduser("~"), "Documents", "MegaOke")]
+        try:
+            from megaoke.core import settings_store
+
+            candidates.append(os.path.join(settings_store.user_data_dir(), "logs"))
+        except Exception:
+            pass
+        try:
+            from megaoke.core.paths import app_root
+
+            candidates.append(os.path.join(app_root(), "logs"))
+        except Exception:
+            pass
+        return candidates
+
     def _open_default_log_file(self):
         """
-        Opens the default rolling log file in the user's Documents folder.
-        Path: ~/Documents/MegaOke/megaoke_log.txt
-        Creates the directory if it doesn't exist.
-        Also restores the logging enabled/disabled state from settings.json.
+        Opens the default rolling log file, falling back to a writable folder.
+        Also restores the logging enabled/disabled state from the settings file.
         """
         # Restore persisted enabled state before opening the file.
-        # Must read from ~/megaoke.json — the same file save_config() writes to.
         try:
-            _cfg_path = os.path.join(os.path.expanduser("~"), "megaoke.json")
-            if os.path.exists(_cfg_path):
-                with open(_cfg_path, "r", encoding="utf-8") as _sf:
-                    _saved = json.load(_sf)
-                if "logging_enabled" in _saved:
-                    self.enabled = bool(_saved["logging_enabled"])
+            from megaoke.core import settings_store
+
+            _saved, _path = settings_store.read_settings()
+            if isinstance(_saved, dict) and "logging_enabled" in _saved:
+                self.enabled = bool(_saved["logging_enabled"])
         except Exception:
             pass  # Default (True) stands if settings can't be read
-        try:
-            docs = os.path.join(os.path.expanduser("~"), "Documents", "MegaOke")
-            os.makedirs(docs, exist_ok=True)
-            log_path = os.path.join(docs, "megaoke_log.txt")
+
+        errors = []
+        for directory in self._log_dir_candidates():
+            try:
+                os.makedirs(directory, exist_ok=True)
+                log_path = os.path.join(directory, "megaoke_log.txt")
+                handle = open(log_path, "a", encoding="utf-8")
+            except OSError as exc:
+                errors.append(f"{directory}: {exc}")
+                continue
             self.file_path = log_path
-            self._file_handle = open(log_path, "a", encoding="utf-8")
+            self._file_handle = handle
             self._write_file(f"\n{'='*60}")
             self._write_file(
                 f"[Logger] Session started: "
                 f"{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
             )
             self._write_file(f"{'='*60}")
-        except Exception as e:
-            print(f"[Logger] Cannot open default log file: {e}")
-            self.file_path = ""
+            return
+
+        print(f"[Logger] Cannot open a log file anywhere: {'; '.join(errors)}")
+        self.file_path = ""
 
     # ------------------------------------------------------------------
     def set_enabled(self, state: bool):
@@ -152,19 +177,21 @@ class AppLogger(QObject):
 
     def save_crash_log(self) -> str:
         """
-        Auto-saves the full log buffer to ~/Documents/MegaOke/megaoke_log_crash_<ts>.txt.
+        Auto-saves the full log buffer next to the normal log file.
         Returns the saved path, or empty string on failure.
         Called automatically by the crash handler.
         """
-        try:
-            docs = os.path.join(os.path.expanduser("~"), "Documents", "MegaOke")
-            os.makedirs(docs, exist_ok=True)
-            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            path = os.path.join(docs, f"megaoke_log_crash_{ts}.txt")
-            if self.save_to_file(path):
-                return path
-        except Exception as e:
-            print(f"[Logger] Crash log save error: {e}")
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        errors = []
+        for directory in self._log_dir_candidates():
+            try:
+                os.makedirs(directory, exist_ok=True)
+                path = os.path.join(directory, f"megaoke_log_crash_{stamp}.txt")
+                if self.save_to_file(path):
+                    return path
+            except Exception as exc:
+                errors.append(f"{directory}: {exc}")
+        print(f"[Logger] Crash log save error: {'; '.join(errors)}")
         return ""
 
     def close(self):

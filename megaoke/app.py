@@ -5591,10 +5591,8 @@ class KaraokeApp(QWidget):
     def on_tempo_up(self, from_bracket_key=False):
         if from_bracket_key and self.current_song_code_playing:
             s = self.find_song_by_code(self.current_song_code_playing)
-            if s and s.get(
-                    'type') == 'user_mtv' and self.video_thread and self.video_thread.player:
-                curr_time = self.video_thread.player.get_time()
-                self.video_thread.player.set_time(curr_time + 5000)
+            if s and s.get('type') == 'user_mtv' and self.video_thread:
+                self.video_thread.seek_relative_ms(5000)
                 self.log_to_status("Forward 5s >>")
                 self.painter.trigger_overlay("MODE", ">> 5s", 0, 0)
                 return
@@ -5613,10 +5611,8 @@ class KaraokeApp(QWidget):
     def on_tempo_down(self, from_bracket_key=False):
         if from_bracket_key and self.current_song_code_playing:
             s = self.find_song_by_code(self.current_song_code_playing)
-            if s and s.get(
-                    'type') == 'user_mtv' and self.video_thread and self.video_thread.player:
-                curr_time = self.video_thread.player.get_time()
-                self.video_thread.player.set_time(max(0, curr_time - 5000))
+            if s and s.get('type') == 'user_mtv' and self.video_thread:
+                self.video_thread.seek_relative_ms(-5000)
                 self.log_to_status("<< Backward 5s")
                 self.painter.trigger_overlay("MODE", "<< 5s", 0, 0)
                 return
@@ -6341,13 +6337,13 @@ class KaraokeApp(QWidget):
             if self.player_thread: self.player_thread.resume()
             if self.mp3_player: self.mp3_player.play()
 
-            if is_mtv and self.video_thread and self.video_thread.player:
-                self.video_thread.player.set_pause(0)  # 0 = Play
+            if is_mtv and self.video_thread:
+                self.video_thread.set_paused(False)
 
             # Resume synced MTV BGV (MIDI/MP3 songs with a matching mtvbgv/ video)
-            if self.mtv_bgv_thread and self.mtv_bgv_thread.player:
+            if self.mtv_bgv_thread:
                 try:
-                    self.mtv_bgv_thread.player.set_pause(0)  # 0 = Play
+                    self.mtv_bgv_thread.set_paused(False)
                 except Exception as e:
                     print(f"[MTV BGV] Resume error: {e}")
 
@@ -6366,13 +6362,13 @@ class KaraokeApp(QWidget):
             if self.player_thread: self.player_thread.pause()
             if self.mp3_player: self.mp3_player.pause()
 
-            if is_mtv and self.video_thread and self.video_thread.player:
-                self.video_thread.player.set_pause(1)  # 1 = Pause
+            if is_mtv and self.video_thread:
+                self.video_thread.set_paused(True)
 
             # Pause synced MTV BGV (MIDI/MP3 songs with a matching mtvbgv/ video)
-            if self.mtv_bgv_thread and self.mtv_bgv_thread.player:
+            if self.mtv_bgv_thread:
                 try:
-                    self.mtv_bgv_thread.player.set_pause(1)  # 1 = Pause
+                    self.mtv_bgv_thread.set_paused(True)
                 except Exception as e:
                     print(f"[MTV BGV] Pause error: {e}")
 
@@ -6766,9 +6762,9 @@ class KaraokeApp(QWidget):
 
     def _pause_bg_video(self):
         """Freeze the idle-screen background video (used for Loading / Next Song)."""
-        if self.video_thread and self.video_thread.player:
+        if self.video_thread:
             try:
-                self.video_thread.player.set_pause(1)  # 1 = Pause
+                self.video_thread.set_paused(True)
             except Exception as e:
                 print(f"[BGV] Pause error: {e}")
 
@@ -6779,12 +6775,10 @@ class KaraokeApp(QWidget):
         self._voucher_bgv_hold = bool(hold)
         t = self.video_thread
         if t is not None:
-            t.hold_paused = self._voucher_bgv_hold
-            if t.player:
-                try:
-                    t.player.set_pause(1 if hold else 0)
-                except Exception as e:
-                    print(f"[BGV] voucher hold error: {e}")
+            try:
+                t.set_paused(self._voucher_bgv_hold)
+            except Exception as e:
+                print(f"[BGV] voucher hold error: {e}")
         if hold:
             self.painter.bg_timer.stop()
         elif self.painter.bg_type == "Background Image" and self.painter.bg_slideshow:
@@ -6794,9 +6788,9 @@ class KaraokeApp(QWidget):
         """Unfreeze the idle-screen background video after leaving Loading / Next Song."""
         if getattr(self, '_voucher_bgv_hold', False):
             return  # still typing a voucher — stay frozen
-        if self.video_thread and self.video_thread.player:
+        if self.video_thread:
             try:
-                self.video_thread.player.set_pause(0)  # 0 = Play
+                self.video_thread.set_paused(False)
             except Exception as e:
                 print(f"[BGV] Resume error: {e}")
 
