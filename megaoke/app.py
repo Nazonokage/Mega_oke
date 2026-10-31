@@ -2048,52 +2048,76 @@ class KaraokeApp(QWidget):
         except Exception as e:
             print(f"User Content Scan Error: {e}")
 
-    def _get_ranking_path(self):
+    def _ranking_candidates(self):
+        """Where rankings.json may live, best first.
+
+        The song folder is the natural home, but it is often read-only (network
+        share, write-protected drive, or a restricted token). Scores must not be
+        lost because of that, so fall back to the per-user data folder and then
+        the bundled assets folder.
         """
-        Returns the path to rankings.json based on the current IDX folder setting.
-        Falls back to the default asset location if the setting is empty.
-        """
+        from megaoke.core import settings_store
+
+        candidates = []
         folder = self.settings.get('idx_folder_path', '')
         if folder and os.path.isdir(folder):
-            return os.path.join(folder, "rankings.json")
-        return RANKING_PATH
+            candidates.append(os.path.join(folder, "rankings.json"))
+        candidates.append(os.path.join(settings_store.user_data_dir(), "rankings.json"))
+        candidates.append(RANKING_PATH)
+
+        unique, seen = [], set()
+        for path in candidates:
+            key = os.path.normcase(os.path.normpath(path))
+            if key not in seen:
+                seen.add(key)
+                unique.append(path)
+        return unique
+
+    def _get_ranking_path(self):
+        """Preferred rankings.json path (first writable-looking candidate)."""
+        return self._ranking_candidates()[0]
 
     def load_rankings(self):
-        path = self._get_ranking_path()
         self.rankings = []
 
-        if os.path.exists(path):
+        for path in self._ranking_candidates():
+            if not os.path.exists(path):
+                continue
             try:
                 with open(path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                    if isinstance(data, list):
-                        self.rankings = data
-                        print(f"Loaded {len(self.rankings)} rankings from {path}")
-                    else:
-                        print(
-                            "Warning: Rankings file format invalid (not a list). Resetting.")
             except json.JSONDecodeError:
                 print(f"Error: Rankings file at {path} is corrupt. Starting fresh.")
+                return
             except Exception as e:
-                print(f"Error loading rankings: {e}")
-        else:
-            print(f"No rankings file found at {path}. Starting fresh.")
+                print(f"Error loading rankings from {path}: {e}")
+                continue
+            if isinstance(data, list):
+                self.rankings = data
+                print(f"Loaded {len(self.rankings)} rankings from {path}")
+                return
+            print("Warning: Rankings file format invalid (not a list). Resetting.")
+            return
+
+        print(f"No rankings file found at {self._get_ranking_path()}. Starting fresh.")
 
     def save_rankings(self):
         if not self.rankings: return  # Don't save empty if not needed
 
-        path = self._get_ranking_path()
-        try:
-            # Ensure directory exists before writing
-            folder = os.path.dirname(path)
-            if folder and not os.path.exists(folder):
-                os.makedirs(folder, exist_ok=True)
+        errors = []
+        for path in self._ranking_candidates():
+            try:
+                folder = os.path.dirname(path)
+                if folder and not os.path.exists(folder):
+                    os.makedirs(folder, exist_ok=True)
+                with open(path, 'w', encoding='utf-8') as f:
+                    json.dump(self.rankings, f, indent=2)
+                return True
+            except Exception as e:
+                errors.append(f"{path}: {e}")
 
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(self.rankings, f, indent=2)
-
-        except Exception as e:
-            print(f"Error saving rankings to {path}: {e}")
+        print("Error saving rankings (every location failed): " + "; ".join(errors))
+        return False
 
     # --- Add helper for New Songs Path ---
     def _get_newsongs_path(self):

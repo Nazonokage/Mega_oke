@@ -27,12 +27,23 @@ with open(os.path.join(_PROFILE, "megaoke.json"), "w", encoding="utf-8") as fh:
     fh.write('{"midi_device": "Default", "enable_remote_server": false}')
 
 
+def _isolate_settings() -> None:
+    """Never read the developer's settings or a portable file next to the app."""
+    from megaoke.core import settings_store
+
+    settings_store.candidate_paths = lambda: [
+        os.path.join(_PROFILE, "megaoke.json"),
+        os.path.join(_PROFILE, "LocalAppData", "MegaOke", "settings.json"),
+    ]
+
+
 def main() -> int:
     from PyQt5.QtCore import QTimer
     from PyQt5.QtWidgets import QApplication
 
     from megaoke.app import KaraokeApp
 
+    _isolate_settings()
     print("[smoke] package import OK (megaoke.app)")
 
     app = QApplication.instance() or QApplication(sys.argv)

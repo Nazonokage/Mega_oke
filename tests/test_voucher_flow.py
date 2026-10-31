@@ -7,6 +7,7 @@ because that is where the feature can silently disappear (e.g. coin mode off).
 Video playback is stubbed: a real BGV would spawn a decoder thread.
 """
 import os
+import shutil
 import tempfile
 import unittest
 
@@ -17,6 +18,30 @@ from megaoke.core import credits
 
 _app = None
 _window = None
+_PROFILE = None
+_ORIGINAL_CANDIDATES = None
+
+
+def setUpModule():
+    """Keep KaraokeApp away from the developer's real settings file."""
+    global _PROFILE, _ORIGINAL_CANDIDATES
+    from megaoke.core import settings_store
+
+    _PROFILE = tempfile.mkdtemp(prefix="megaoke_voucher_")
+    _ORIGINAL_CANDIDATES = settings_store.candidate_paths
+    settings_store.candidate_paths = lambda: [
+        os.path.join(_PROFILE, "megaoke.json"),
+        os.path.join(_PROFILE, "LocalAppData", "MegaOke", "settings.json"),
+    ]
+
+
+def tearDownModule():
+    from megaoke.core import settings_store
+
+    if _ORIGINAL_CANDIDATES is not None:
+        settings_store.candidate_paths = _ORIGINAL_CANDIDATES
+    if _PROFILE:
+        shutil.rmtree(_PROFILE, ignore_errors=True)
 
 
 def qapp():

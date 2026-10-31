@@ -73,12 +73,21 @@ class TestRepair(TempTreeCase):
         self.assertEqual(changed, {})
         self.assertEqual(unresolved, [])
 
-    def test_unresolved_folders_are_dropped_and_reported(self):
+    def test_unresolved_folders_are_kept_and_reported(self):
         data = self.mkdir("karaoke_data")
         repaired, changed, unresolved = repair([r"E:\Not Here"], [data])
-        self.assertEqual(repaired, [])
+        # Never delete the operator's configuration just because the search
+        # roots were wrong at this moment (that is how the BGV list got wiped).
+        self.assertEqual(repaired, [r"E:\Not Here"])
         self.assertEqual(changed, {})
         self.assertEqual(unresolved, [r"E:\Not Here"])
+
+    def test_repair_with_no_usable_roots_keeps_everything(self):
+        folders = [r"E:\Classic", r"E:\Nature 1"]
+        repaired, changed, unresolved = repair(folders, [])
+        self.assertEqual(repaired, folders)
+        self.assertEqual(changed, {})
+        self.assertEqual(unresolved, folders)
 
     def test_duplicate_matches_are_not_added_twice(self):
         data = self.mkdir("karaoke_data")

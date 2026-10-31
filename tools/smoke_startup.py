@@ -36,6 +36,15 @@ def main() -> int:
     from PyQt5.QtWidgets import QApplication
 
     from megaoke import app as app_module
+    from megaoke.core import settings_store
+
+    # Hermetic: ignore the developer's real settings and any portable
+    # megaoke_settings.json next to the app, so "no database" is guaranteed and
+    # the first-run prompt is what we test.
+    settings_store.candidate_paths = lambda: [
+        os.path.join(_PROFILE, "megaoke.json"),
+        os.path.join(_PROFILE, "LocalAppData", "MegaOke", "settings.json"),
+    ]
 
     # Backstop: if startup never reaches the event loop, fail instead of hanging.
     # daemon=True matters: a live non-daemon thread keeps the interpreter alive

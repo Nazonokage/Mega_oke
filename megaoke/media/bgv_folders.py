@@ -46,8 +46,9 @@ def find_replacement(folder, roots):
 def repair(folders, roots):
     """Return ``(kept_folders, changed, unresolved)``.
 
-    ``changed`` maps old path -> replacement; ``unresolved`` lists missing
-    folders that could not be matched (they are dropped from the result).
+    ``changed`` maps old path -> replacement. Missing folders that cannot be
+    matched are kept as-is and listed in ``unresolved`` - never deleted - so a
+    later start (once the song folder is configured) can still repair them.
     Existing entries keep their order; duplicates are removed.
     """
     existing, missing = split_existing(folders)
@@ -68,9 +69,16 @@ def repair(folders, roots):
     for folder in missing:
         replacement = find_replacement(folder, roots)
         if replacement:
+            # If the same directory is already in the list this entry is a
+            # duplicate (e.g. E:\Classic and F:\Classic both point here) and is
+            # dropped rather than kept as a second, broken path.
             if add(replacement):
                 changed[folder] = replacement
         else:
+            # NEVER drop what we could not match: the search roots may be
+            # wrong right now (e.g. the song folder itself is not configured
+            # yet), and deleting the operator's folder list loses the setting.
             unresolved.append(folder)
+            add(folder)
 
     return result, changed, unresolved
