@@ -99,6 +99,27 @@ class TestOpenCvVideo(unittest.TestCase):
         self.assertTrue(messages, "a missing file must report a failure")
 
 
+class TestAutoEnableVideo(unittest.TestCase):
+    """A configured folder list should not sit on the inert Solid Color default."""
+
+    def test_switches_solid_color_when_folders_exist(self):
+        self.assertTrue(capabilities.should_auto_enable_video(
+            "Solid Color", [r"E:\videos"], False, True))
+
+    def test_does_not_switch_twice(self):
+        self.assertFalse(capabilities.should_auto_enable_video(
+            "Solid Color", [r"E:\videos"], True, True))
+
+    def test_respects_an_explicit_video_choice(self):
+        self.assertFalse(capabilities.should_auto_enable_video(
+            "Background Video (Mixed)", [r"E:\videos"], False, True))
+
+    def test_does_nothing_without_folders_or_decoder(self):
+        self.assertFalse(capabilities.should_auto_enable_video("Solid Color", [], False, True))
+        self.assertFalse(capabilities.should_auto_enable_video(
+            "Solid Color", [r"E:\videos"], False, False))
+
+
 class TestBackgroundTypeHint(unittest.TestCase):
     """'The MV won't load' was really 'Background Type is Solid Color'."""
 

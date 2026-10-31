@@ -49,6 +49,18 @@ def audio_available() -> bool:
 VIDEO_BG_TYPES = ("Background Video (Mixed)", "Background Video (By Folders)")
 
 
+def should_auto_enable_video(bg_type, folders, already_switched, video_ok) -> bool:
+    """Switch the inert 'Solid Color' default to video when folders are configured.
+
+    Operators configure BGV folders, never touch "Background Type" (which
+    defaults to Solid Color), and then report "the MV won't load" - nothing is
+    ever started. This is done ONCE per installation, recorded in settings, so a
+    deliberate choice of Solid Color afterwards is respected.
+    """
+    return bool(video_ok and folders and bg_type == "Solid Color"
+                and not already_switched)
+
+
 def bgv_hint(bg_type: str, folders) -> str:
     """Explain why no MV shows even though video folders are configured.
 

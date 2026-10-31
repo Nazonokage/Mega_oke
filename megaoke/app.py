@@ -99,7 +99,7 @@ if sys.platform == "win32":
         pass
 
 from PyQt5.QtCore import QThread, pyqtSignal, QMutex, QWaitCondition, Qt, QUrl, QTimer, QEvent
-from PyQt5.QtGui import QImage, QPixmap, QPainter, QFont, QFontMetrics, QColor, QIcon, QKeyEvent, QResizeEvent, QKeySequence
+from PyQt5.QtGui import QImage, QPixmap, QPainter, QFont, QFontMetrics, QColor, QIcon, QKeyEvent, QResizeEvent, QKeySequence, QPalette
 from PyQt5.QtWidgets import QApplication, QSplashScreen, QStyle, QWidget, QStackedLayout, QSizePolicy, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QDialog, QProgressDialog, QMessageBox, QInputDialog, QShortcut, QComboBox, QLineEdit
 
 class ProgressSplashScreen(QSplashScreen):
@@ -648,6 +648,15 @@ class KaraokeApp(QWidget):
         self.setWindowTitle("MegaOke 27.3.67")
         self.setWindowIcon(QIcon(":/icons/kara.ico"))
         self.resize(1200, 690)
+
+        # Black behind everything, from the first frame onwards. The default
+        # widget background is near-white, which shows as a white flash before
+        # the painter draws - and as a plain "white screen" when something in a
+        # draw path fails, which reads as a crash on a TV/projector.
+        self.setAutoFillBackground(True)
+        _palette = self.palette()
+        _palette.setColor(QPalette.Window, QColor("#000000"))
+        self.setPalette(_palette)
 
         self.midi_path = None
         self.session_temp_dir = tempfile.mkdtemp(prefix="mgcache_")
@@ -1772,7 +1781,7 @@ class KaraokeApp(QWidget):
             'lyric_margin_left': 60, 'lyric_margin_right': 60,
             'lyric_vertical_offset': -12,
             'base_color': "#ffffff", 'highlight_color': "#0000ff",
-            'background_color': "#f0f0f0",
+            'background_color': "#000000",
             'speaker_m_color': "#0000ff", 'speaker_w_color': "#ff0000",
             'speaker_c_color': "#00ff00",
             'outline_enabled': True, 'outline_thickness': 4,
@@ -3167,12 +3176,32 @@ class KaraokeApp(QWidget):
 
         self.painter.set_idle_fonts_and_colors(self.settings)
 
+        # If BGV folders are configured but "Background Type" is still the inert
+        # default, turn video on once and record it (see capabilities docstring).
+        from megaoke.media.capabilities import should_auto_enable_video
+
+        if should_auto_enable_video(
+                self.settings.get('bg_type', 'Solid Color'),
+                self.settings.get('background_video_folders'),
+                self.settings.get('bgv_auto_switch_done', False),
+                video_available()):
+            self.settings['bg_type'] = 'Background Video (Mixed)'
+            self.settings['bgv_auto_switch_done'] = True
+            self.save_config()
+            self.log_to_status(
+                "Background Type was 'Solid Color'; switched to 'Background Video (Mixed)' "
+                "because video folders are configured.")
+
         self.painter.bg_type = self.settings.get('bg_type', 'Solid Color')
         if self.painter.bg_type in ("Background Video (Mixed)",
                                     "Background Video (By Folders)") and not video_available():
             self.painter.bg_type = "Solid Color"
+            # No decoder: keep the fallback black (a light background reads as
+            # "the app is broken / white screen" on a TV).
+            self.painter.background_color = QColor("#000000")
         if self.painter.bg_type == "Camera" and not HAVE_CV2:
             self.painter.bg_type = "Solid Color"
+            self.painter.background_color = QColor("#000000")
 
         bg_paths = self.settings.get('background_images', []) or []
         bg_slideshow = bool(self.settings.get('bg_slideshow', False))
