@@ -78,6 +78,27 @@ no `from x import *` anywhere (enforced by a test).
 
 ---
 
+## Vouchers (coin mode)
+
+The payer-facing side of the app. It ships **off** in the saved settings you were
+given (`"coin_mode_enabled": false`), which is why no voucher UI was visible.
+
+| What | Where |
+|---|---|
+| Coin Mode vs Free Mode | **Ctrl+F2**, or Settings (`F9`) → *"Coin Mode (vouchers required — uncheck for Free Mode)"* |
+| Enter a code | **Ctrl+V** on the idle screen (rebindable), then type the 6 characters and press **Enter**. At 0 credits you can also just start typing. |
+| Choose which ticket pays | **Ctrl+T** cycles Auto → #1 → #2 … |
+| Code tiers | `megaoke/core/credits.py` → `TIERS`: **A = ₱10 → 2 songs**, **B = ₱15 → 4 songs** |
+| Ledger | `~/megaoke_credits.json` (tickets, balance, every redeemed code — a code can never be redeemed twice) |
+| Code generator | `python tools\code_generator_gui.py` — operator tool, prints codes and a cut-out PDF sheet. Keep it off the karaoke PC. |
+
+`SECRET_KEY` in `megaoke/core/credits.py` is still the placeholder
+`CHANGE-ME-…`. Change it before going live (the generator imports the same
+module, so both sides stay in sync). Note this is obscurity, not strong
+licensing: anyone with the machine can read the key.
+
+---
+
 ## Checks
 
 ```

@@ -13,6 +13,7 @@ import mido
 from megaoke.ui import scoring as _scoring_module
 from megaoke.karaoke.chord_detector import ChordDetector
 from megaoke.core import credits
+from megaoke.core.console import safe_print
 
 if sys.platform == 'win32':
     try:
@@ -1458,6 +1459,11 @@ class KaraokeApp(QWidget):
     # same large stylized idle-text/idle-display look as the rest of the
     # idle screen, instead of a popup dialog. ────────────────────────────
     def toggle_voucher_entry(self):
+        # Guard here too, not only in the key handler: in Free Mode there is
+        # nothing to redeem, and a stray call must not open the voucher screen.
+        if not self.coin_mode_enabled():
+            self.log_to_status("Coin Mode is off (Free Mode) — no voucher needed.")
+            return
         if self.voucher_entry_active:
             self._cancel_voucher_entry()
         else:
@@ -3317,7 +3323,10 @@ class KaraokeApp(QWidget):
         )
 
     def log_to_status(self, message: str):
-        print(message)
+        # safe_print: voucher messages contain "₱10/₱15", which a legacy Windows
+        # console codepage cannot encode. A plain print() raised after the credit
+        # had already been saved, leaving the screen un-updated + a crash dialog.
+        safe_print(message)
         self.status_label.setText(message)
         QApplication.processEvents()
         app_logger.log(message)  # ← forward to global logger
