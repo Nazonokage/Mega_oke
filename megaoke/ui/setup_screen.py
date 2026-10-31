@@ -25,7 +25,10 @@ Signals (QObject)
     dismissed         — emitted when Discard/Exit/Esc is pressed
 """
 
-from megaoke.core.config import *          # brings in Qt5, QColor, QFont, etc. from config.py
+from PyQt5.QtCore import QObject, QPointF, QRectF, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import (
+    QBrush, QColor, QFont, QFontDatabase, QFontMetrics, QKeyEvent, QPainter, QPainterPath, QPen,
+)
 from PyQt5.QtGui import QLinearGradient   # not exported by config's wildcard
 import math
 

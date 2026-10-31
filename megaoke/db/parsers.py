@@ -1,5 +1,7 @@
-from megaoke.core.config import *
-from megaoke.core.utils import *
+from megaoke.core.utils import (
+    ByteStream, LANGUAGE_TO_CHARSET, g_vietnam_converter, translate_text,
+)
+from typing import List, Tuple
 from megaoke.core.utils import resolve_charset
 import zlib
 import glob

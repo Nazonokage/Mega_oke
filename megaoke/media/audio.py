@@ -1,4 +1,3 @@
-from megaoke.core.config import *
 import os
 import sys
 import ctypes

@@ -89,5 +89,27 @@ class TestLayout(unittest.TestCase):
         self.assertIn("from PyQt5", source)
 
 
+class TestImportHygiene(unittest.TestCase):
+    def test_no_star_imports(self):
+        """`from x import *` hides the real dependency graph; keep it banned."""
+        offenders = []
+        for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, "megaoke")):
+            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            for name in filenames:
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(dirpath, name)
+                with open(path, "r", encoding="utf-8") as fh:
+                    for lineno, line in enumerate(fh, 1):
+                        code = line.split("#", 1)[0]
+                        if code.strip().startswith("from ") and code.strip().endswith("import *"):
+                            offenders.append(f"{os.path.relpath(path, ROOT)}:{lineno}")
+        self.assertEqual(offenders, [], f"star imports found: {offenders}")
+
+    def test_no_duplicate_module_trees(self):
+        """Nothing may shadow a package module from the repo root."""
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "megaoke", "megaoke")))
+
+
 if __name__ == "__main__":
     unittest.main()

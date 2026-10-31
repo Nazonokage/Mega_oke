@@ -88,12 +88,25 @@ except ImportError:
     _cv2 = None
     HAVE_CV2 = False
 
-from megaoke.core.config import *
-from megaoke.core.utils import *
-from megaoke.db.parsers import *
-from megaoke.media.audio import *
-from megaoke.ui.dialogs import *
-from megaoke.ui.painter import *
+from PyQt5.QtMultimedia import QMediaContent, QMediaPlayer
+import io
+from megaoke.core.config import (
+    HAVE_MIDO, HAVE_VLC, IDX_DIR, NEW_SONGS_PATH, PLF_DIR, RANKING_PATH, RESOLUTION_PRESETS,
+    SECTOR_SIZE, SETTINGS_PATH, USER_AUDIO_EXTENSIONS, USER_MIDI_EXTENSIONS,
+    USER_VIDEO_EXTENSIONS, filter_adult_bg_folders, get_default_ui_font_family,
+)
+from megaoke.db.parsers import (
+    CryptoError, LyricLine, MegDataImporter, MegidxFile, SingerName, Song, SongLanguage,
+    build_lines_from_fragments, decode_midi_chunk, decrypt_mgd_payload,
+    get_encoding_for_language, is_mgd_path, load_and_parse_megidx, parse_midi_file,
+)
+from megaoke.media.audio import MP3Player, MidiPlayerThread, MidiSFXPlayer, SFXPlayer
+from megaoke.ui.dialogs import (
+    AddSongDialog, BatchImportDialog, EditSongDialog, RemoteControlWindow, SettingsDialog,
+    SongMenuDialog,
+)
+from megaoke.ui.painter import VanbascoPainter
+from typing import Dict, List, Optional
 from megaoke.ui.setup_screen import install_setup_screen
 from megaoke.core.licensing import LicenseManager
 from megaoke.ui.dialogs import ActivationDialog

@@ -1,7 +1,19 @@
 from megaoke.ui import painter_4lines as ui_painter_4lines
 from megaoke.core import romanizer
 from megaoke.ui import scoring as _scoring_module
-from megaoke.core.config import *
+from PyQt5.QtCore import QPointF, QRectF, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import (
+    QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap,
+)
+from PyQt5.QtWidgets import QWidget
+import math
+import os
+import random
+import time
+from megaoke.core.config import (
+    FONT_DIR, PLF_DIR, RANDOM_HIGHLIGHT_COLORS, REFRESH_INTERVAL, get_default_ui_font_family,
+)
+from typing import Dict, List, Optional, Tuple
 from collections import OrderedDict                          # <-- idagdag ito
 from PyQt5.QtGui import QMovie, QPolygonF, QTransform, QLinearGradient
 from megaoke.ui.overlays import OverlayRenderer

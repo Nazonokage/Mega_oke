@@ -1,8 +1,12 @@
 import re
 import os 
 from megaoke.media.audio import get_output_names
-from megaoke.core.config import *
-from megaoke.core.utils import *
+from PyQt5.QtWidgets import QSizePolicy
+import json
+from megaoke.core.config import (
+    APP_ROOT, HAVE_VLC, NEW_SONGS_PATH, RANKING_PATH, get_default_ui_font_family,
+)
+from typing import Dict, List
 from megaoke.core.licensing import get_hwid, LicenseManager
 from megaoke.services.diagnostics import DiagnosticDialog
 from megaoke.ui.changelogs import ChangelogDialog
