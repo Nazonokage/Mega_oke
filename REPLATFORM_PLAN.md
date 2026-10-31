@@ -3,6 +3,12 @@
 
 > Companion to [ARCHITECTURE.md](ARCHITECTURE.md) (what exists) and [PACKAGING_PLAN.md](PACKAGING_PLAN.md) (how to install it).
 > This doc answers: *can we remove the external dependencies, what replaces them, and how do we restructure without a big-bang rewrite?*
+>
+> **Progress (2026-10-31):** the *structure* half is partly done — the `megaoke/`
+> package layout, explicit imports and the Qt-free `core/config.py` have shipped,
+> gated by 61 tests + an offscreen UI smoke test (`pwsh -File tools\run_checks.ps1`).
+> The *engine* half (BASS/PyAV replacing VLC, dropping loopMIDI/88emu) is **not**
+> done: it needs audio hardware to verify, so it stays behind the media seam in §3.
 
 ---
 

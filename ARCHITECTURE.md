@@ -50,6 +50,30 @@ So: current `megaoke_latestVer` is the **newest source (27.3.67)**, `megaoke15` 
 
 ---
 
+## 2.5 Layout after the refactor (2026-10-31)
+
+The flat tree is gone. Everything now lives under `megaoke/`, and the module map
+below still applies — the only change is the package each file sits in:
+
+| Package | Modules |
+|---|---|
+| `megaoke/` | `__init__` (version), `__main__`, `app.py` (was `megaoke.pyw`) |
+| `megaoke/core/` | `config` (now **Qt-free**: paths, constants, `HAVE_MIDO`/`HAVE_VLC`), `utils`, `licensing`, `credits`, `romanizer`, `anti_emulator` |
+| `megaoke/db/` | `parsers` |
+| `megaoke/karaoke/` | `queue` (was `queue_manager`), `lyrics_sync`, `tempo_utils`, `chord_detector` |
+| `megaoke/media/` | `audio`, `bassmidi` |
+| `megaoke/services/` | `cli_args`, `diagnostics`, `remote/{server,protocol,actions}` |
+| `megaoke/ui/` | `painter` (`ui_painter`), `painter_4lines`, `overlays`, `dialogs`, `setup_screen` (`k_setup`), `scoring`, `dotmatrix_display`, `dotmatrix_marquee`, `marquee_overlay`, `changelogs` |
+| `megaoke/resources/` | `resources_rc` (generated) |
+
+Also gone: every `from config import *` (14 of them) and the ~40 dead Qt
+re-exports inside `config.py`. `megaoke.pyw` at the repo root is now a 6-line
+launcher. Verification lives in `tests/` (61 tests) plus
+`tools/smoke_ui.py` (offscreen `KaraokeApp` construction); run both with
+`pwsh -File tools\run_checks.ps1`.
+
+---
+
 ## 3. Startup sequence (exact order)
 
 ```
@@ -60,8 +84,10 @@ megaoke.pyw  (module import time)
  │                                 unzips plugins.zip if needed, sets
  │                                 PYTHON_VLC_LIB_PATH / VLC_PLUGIN_PATH / PATH
  ├─ import vlc, cv2 (optional)
- ├─ from config import *  utils *  parsers *  audio *  ui_dialogs *  ui_painter *
- ├─ k_setup.install_setup_screen, licensing.LicenseManager, remote_server, …
+ ├─ from megaoke.core import config; megaoke.db.parsers; megaoke.media.audio;
+ │  megaoke.ui.dialogs / painter (explicit names only — no wildcards)
+ ├─ megaoke.ui.setup_screen.install_setup_screen, licensing.LicenseManager,
+ │  megaoke.services.remote.server, …
  └─ main() → _main_inner()
      1. anti_emulator.is_android_emulated()  → sys.exit(0) if Wine-on-Android
      2. cli_args.handle_cli()                → 2nd instance forwards to IPC :17171
