@@ -1,5 +1,6 @@
 from config import *
 from utils import *
+from utils import resolve_charset
 import zlib
 import glob
 import unicodedata
@@ -236,34 +237,13 @@ def clamp_u12(value):
 
 
 def get_encoding_for_language(lang_name):
+    """Which codepage should this language label be decoded with?
+
+    Delegates to utils.resolve_charset() so the MIDI lyric decoder and the
+    song-database decoder share one table (they used to be two separate
+    implementations that disagreed on Thai, Uzbek and dialect names).
     """
-    Determines the encoding based on the language name.
-    """
-    if not lang_name: return ENC_VNI
-
-    lname = lang_name.lower().strip()
-
-    # ALWAYS check for UTF-8 (U variants) first to avoid partial matches
-    if any(tag in lname for tag in ['korean u', 'china u', 'japan u', 'vietnam u', 'taiwan u', 'user midi']):
-        return 'utf-8'
-
-    # General language matches
-    if 'chinese' in lname or 'china' in lname or 'mandarin' in lname or 'cantonese' in lname:
-        return 'gbk'
-    elif 'korea' in lname:
-        return 'euc-kr'
-    elif 'japan' in lname:
-        return 'shift_jis'
-    elif 'taiwan' in lname or 'hongkong' in lname:
-        return 'big5'
-    elif 'russian' in lname:
-        return 'cp1251'
-    elif 'vietnam' in lname:
-        if 'california' in lname or 'hotdog' in lname or '1258' in lname:
-            return 'cp1258'
-        return 'iso-8859-1'
-
-    return 'cp1252'  # Default for English/OPM/Pop
+    return resolve_charset(lang_name)
 
 
 def safe_decode(data, encoding):

@@ -223,6 +223,45 @@ LANGUAGE_TO_CHARSET = {
     "REGIONAL": "cp1252"  # Added explicit entry for Regional
 }
 
+DEFAULT_CHARSET = "cp1252"
+
+# Substring fallbacks for language labels that carry a suffix or a dialect name
+# the exact table does not list (e.g. "THAI U", "KOREAN POP", "JAPAN ANIME").
+# Order matters: UTF-8 "U" variants must win before the language prefix matches.
+_CHARSET_SUBSTRINGS = (
+    ("korean u", "utf-8"), ("china u", "utf-8"), ("japan u", "utf-8"),
+    ("vietnam u", "utf-8"), ("taiwan u", "utf-8"), ("user midi", "utf-8"),
+    ("chinese", "gbk"), ("china", "gbk"), ("mandarin", "gbk"),
+    ("cantonese", "gbk"), ("guangdong", "gbk"), ("minnan", "gbk"),
+    ("korea", "euc-kr"),
+    ("japan", "shift_jis"),
+    ("taiwan", "big5"), ("hongkong", "big5"),
+    ("russia", "cp1251"), ("uzbek", "cp1251"),
+    ("thai", "cp874"),
+    ("vietnam", "iso-8859-1"),
+)
+
+
+def resolve_charset(lang_name):
+    """Single source of truth for "which codepage is this language label?".
+
+    Exact table first, then the substring rules, then DEFAULT_CHARSET.
+    Used by both the song-database decoder (translate_text) and the MIDI
+    lyric decoder (parsers.get_encoding_for_language) so the two can never
+    disagree again.
+    """
+    key = (lang_name or "").upper().strip()
+    if not key:
+        return "iso-8859-1"          # VNI-WIN / legacy Vietnamese default
+    if key in LANGUAGE_TO_CHARSET:
+        return LANGUAGE_TO_CHARSET[key]
+    lowered = key.lower()
+    for tag, charset in _CHARSET_SUBSTRINGS:
+        if tag in lowered:
+            return charset
+    return DEFAULT_CHARSET
+
+
 def translate_text(data, lang_name):
     """
     Decodes bytes into string based on the language metadata.
@@ -237,8 +276,8 @@ def translate_text(data, lang_name):
         end -= 1
     clean_data = data[:end]
 
-    # Get target encoding, default to ISO-8859-1
-    charset = LANGUAGE_TO_CHARSET.get(lang_key, "iso-8859-1")
+    # Get target encoding, default to cp1252 for unknown/Western text
+    charset = resolve_charset(lang_key)
 
     # Special handling for Vietnam VNI
     if charset == "VNI-WIN":
