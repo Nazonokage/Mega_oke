@@ -29,11 +29,13 @@ The app starts without it, but you get no icons, intro, SFX or song database.
 megaoke/
   __main__.py          python -m megaoke
   app.py               KaraokeApp (window, wiring, input) + main()
-  core/                config (paths/constants), utils, licensing, credits,
-                       romanizer, anti_emulator          <- no Qt, no UI
+  core/                paths (APP_ROOT resolver), config (paths/constants),
+                       utils, licensing, credits, romanizer, anti_emulator
+                       <- no Qt, no UI
   db/                  parsers: MEGIDX / encrypted .mgd / MIDI + lyric parse
   karaoke/             queue, lyrics_sync, tempo_utils, chord_detector
-  media/               audio (MIDI player, VLC MP3/video player), bassmidi synth
+  media/               audio (MIDI + MP3 player), video (VLC frames),
+                       bassmidi synth, vlc_runtime, ports, midi_devices
   services/            remote/ (websocket server, protocol, actions),
                        cli_args (IPC), diagnostics (log + crash dialog)
   ui/                  painter, overlays, dialogs, setup_screen, scoring,
@@ -53,13 +55,16 @@ no `from x import *` anywhere (enforced by a test).
 
 ## Checks
 
-```powershell
-pwsh -File tools\run_checks.ps1
 ```
+tools\run_checks.cmd
+```
+
+(No PowerShell execution-policy change needed. If you prefer PowerShell:
+`powershell -ExecutionPolicy Bypass -File tools\run_checks.ps1`.)
 
 Runs:
 
-1. `python -m unittest discover -s tests -t .` — 61 tests: tempo maths, queue
+1. `python -m unittest discover -s tests -t .` — 81 tests: tempo maths, queue
    semantics, voucher ledger, encoding selection, MIDI compatibility, import
    graph/layout rules.
 2. `python tools/smoke_ui.py` — builds the real `KaraokeApp` with Qt's

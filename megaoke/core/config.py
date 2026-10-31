@@ -12,45 +12,11 @@ import sys
 # ==========================================================
 # --- APP ROOT ---
 # ==========================================================
-# APP_ROOT must ALWAYS point to the folder that contains the 'assets'
-# directory, i.e. the folder next to the .exe / the repository root.
-#
-#   PyInstaller one-file   -> sys._MEIPASS set  -> sys.executable = real .exe
-#   PyInstaller one-folder -> sys._MEIPASS set  -> sys.executable = real .exe
-#   Nuitka onefile         -> __compiled__.containing_dir = folder of real .exe
-#   Nuitka standalone      -> __compiled__.containing_dir = folder of real .exe
-#   Plain Python script    -> none of the above -> two levels above this file
+# Resolution rules live in megaoke.core.paths (one implementation, shared by
+# config, media and the entry point).
+from megaoke.core.paths import app_root  # noqa: E402  (path resolution first)
 
-
-def _get_app_root():
-    # 1. Nuitka (onefile or standalone): __compiled__.containing_dir is the
-    #    documented API for the directory holding the real .exe on disk.
-    try:
-        candidate = __compiled__.containing_dir  # type: ignore[name-defined]
-        if os.path.isdir(os.path.join(candidate, "assets")):
-            return candidate
-        # containing_dir didn't have assets - try sys.executable's directory
-        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-        if os.path.isdir(os.path.join(exe_dir, "assets")):
-            return exe_dir
-        # Neither has assets yet (first run / assets not deployed)
-        return exe_dir
-    except NameError:
-        pass
-
-    # 2. PyInstaller (onefile or onefolder):
-    #    sys._MEIPASS is set; sys.executable is the real .exe next to 'assets'.
-    if getattr(sys, "_MEIPASS", None) is not None or getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-
-    # 3. Plain Python (dev / source run):
-    #    __file__ is <repo>/megaoke/core/config.py -> app root is two levels up.
-    return os.path.abspath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
-    )
-
-
-APP_ROOT = _get_app_root()
+APP_ROOT = app_root()
 
 USER_VIDEO_EXTENSIONS = (
     ".mp4", ".avi", ".mkv", ".mpg", ".mpeg", ".wmv", ".mov", ".flv",
@@ -84,17 +50,6 @@ RANKING_PATH = os.path.join(KRK_ROOT, "rankings.json")
 # Intro files
 INTRO_MIDI = os.path.join(FONT_DIR, "intro.mid")
 INTRO_MP3 = os.path.join(FONT_DIR, "intro.mp3")
-
-
-def resource_path(relative_path):
-    """Resolve a bundled read-only resource inside a PyInstaller bundle.
-
-    Do NOT use this for the 'assets' data folder - that always lives next to
-    the exe so users can edit it freely.
-    """
-    if hasattr(sys, "_MEIPASS"):  # PyInstaller one-file extracted temp dir
-        return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(APP_ROOT, relative_path)
 
 
 # ==========================================================

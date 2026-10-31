@@ -22,11 +22,17 @@ MegaOke-Setup-27.3.67.exe         ← Inno Setup, per-user install, no UAC promp
    ├─ _internal\                  ← Python runtime, PyQt5, code (PyInstaller 6 layout)
    ├─ bass.dll, bassmidi.dll      ← next to the exe (code searches APP_ROOT)
    ├─ vlc\                        ← libvlc.dll + libvlccore.dll + plugins\   (VLC 3.0.x)
-   ├─ assets\                     ← icons, fonts, index, BGV, mtv, sounds, sf2
-   ├─ 88emu\        (optional)    ← portable, GPLv3 + licence text, ROMs supplied by operator
-   └─ redist\loopMIDISetup.exe (optional, elevated step)
+   └─ assets\                     ← icons, fonts, index, BGV, mtv, sounds,
+                                    sf2\<bank>.sf2  ← MIDI synth soundfont (BASSMIDI)
 %LOCALAPPDATA%\MegaOke\           ← NEW: writable user data (settings/logs/credits)
 ```
+
+> **No external sound app by default.** The player defaults to the built-in
+> BASSMIDI synth (`midi_device = "Soundfont (BASSMIDI) Port 0"`), so the installer
+> ships a soundfont instead of the old **loopMIDI + 88emu** chain: no kernel
+> driver, no admin prompt, no reboot, no GPLv3/ROM logistics. Venues that still
+> want an external module or the 88emu emulator can select it in Settings, and
+> `megaoke.media.midi_devices` falls back to BASSMIDI if that port is missing.
 
 Why onedir and not `--onefile`:
 
@@ -39,8 +45,8 @@ Why onedir and not `--onefile`:
 | "monolith" feel | one file | one folder + one shortcut |
 
 The user experience is identical (one shortcut, one uninstaller). If you *must* have a single
-file, `--onefile` still works because `setup_vlc_runtime()` understands `plugins.zip`, but you
-inherit the startup tax and AV risk — not worth it for a karaoke machine.
+file, `--onefile` still works because `megaoke.media.vlc_runtime.prepare()` understands
+`plugins.zip`, but you inherit the startup tax and AV risk — not worth it for a karaoke machine.
 
 ---
 
@@ -50,7 +56,7 @@ inherit the startup tax and AV risk — not worth it for a karaoke machine.
 |---|---|---|
 | **D1** | Where does the app install? | `%LOCALAPPDATA%\Programs\MegaOke` — **per-user, no admin**. Kiosk PCs often run a locked-down operator account. |
 | **D2** | Where does user data live? | New `%LOCALAPPDATA%\MegaOke\` for settings/logs/credits; keep reading `~/megaoke.json` for backward compatibility (migration on first run). |
-| **D3** | Sound source: 88emu+loopMIDI, or BASSMIDI+soundfont? | **Ship both paths, default to whichever your current machines use.** Adding a decent `.sf2` removes the loopMIDI driver + admin + reboot and the 88emu GPL/ROM problem from the critical path. |
+| **D3** | Sound source | **BASSMIDI + a shipped soundfont is now the default** (the code's own default). Do not ship loopMIDI/88emu unless a venue explicitly needs the external-module path. |
 | **D4** | Licensing | `licensing.py` is a **stub that always returns VALID**. Decide: restore the real implementation, or ship with voucher `credits.py` only and delete the activation UI. |
 | **D5** | Song database location | Keep `idx_folder_path` user-configurable, default `C:\songfilepack` (matches current machines), with a first-run picker. Never force it inside the install dir. |
 | **D6** | Python version | **3.11.x** (matches existing `__pycache__`, best PyQt5/VLC wheel coverage). 3.13 also works but pin one. |
@@ -225,17 +231,17 @@ iscc build\megaoke.iss
 See §6 for a complete starting script. The installer is responsible for:
 
 1. `dist\MegaOke\**` → `{app}` (code + `_internal` + bass DLLs)
-2. `payload\assets\**` → `{app}\assets`
+2. `payload\assets\**` → `{app}\assets` (includes `sf2\<bank>.sf2` — the MIDI synth)
 3. `payload\vlc\**` → `{app}\vlc`
-4. `payload\88emu\**` (optional task) → `{app}\88emu` **+ its `LICENSE.md`**
-5. `payload\redist\loopMIDISetup.exe` (optional, **elevated separately**) → `{app}\redist`
-6. Start-menu + optional desktop shortcut, `.megabak` file association (nice-to-have)
-7. Uninstaller that **keeps** `%LOCALAPPDATA%\MegaOke` unless the user ticks "remove my settings"
-8. `THIRD-PARTY-LICENSES.txt` (VLC = LGPL/GPL, 88emu = GPLv3, BASS = commercial licence, fonts/icons per their terms)
+4. Start-menu + optional desktop shortcut, `.megabak` file association (nice-to-have)
+5. Uninstaller that **keeps** `%LOCALAPPDATA%\MegaOke` unless the user ticks "remove my settings"
+6. `THIRD-PARTY-LICENSES.txt` (VLC = LGPL/GPL, BASS = commercial licence, fonts/icons per their terms)
 
-**Do not** try to install the loopMIDI driver silently inside a per-user installer. It is a
-kernel driver: ship it as a separate "Sound Setup" step that the operator runs once, elevated,
-then reboots. The app already tolerates a missing MIDI device (`_open_port_by_name` falls back).
+**No sound driver is installed.** The default MIDI path is the built-in BASSMIDI synth
+with the shipped soundfont. If a venue still uses loopMIDI + 88emu (external module or the
+SC-88 emulator), hand them the emulator folder and the loopMIDI installer *separately* —
+it is a kernel driver and needs admin + a reboot. The app tolerates a missing port:
+`megaoke.media.midi_devices.resolve_output_name()` falls back to BASSMIDI and logs it.
 
 ### P5 — Sign & ship *(≈ half a day + certificate lead time)*
 
@@ -280,8 +286,6 @@ karaoke machine that customers touch. Budget for it early — issuance takes day
 │  └─ defaults.json, newsong.lst, rankings.json
 ├─ signal\                        score "signal" frames (from v24 layout — confirm still used)
 ├─ Sound\                         legacy sound folder (confirm vs assets\sounds)
-├─ 88emu\                         optional: 88emuPlayer.exe, 88EmuCli.exe, LICENSE.md, roms\
-├─ redist\loopMIDISetup.exe       optional
 ├─ THIRD-PARTY-LICENSES.txt
 └─ unins000.exe                   Inno uninstaller
 
@@ -402,7 +406,7 @@ VSVersionInfo(
 Save as `build/megaoke.iss`. Paths assume:
 
 ```
-payload\assets\        payload\vlc\        payload\88emu\        payload\redist\
+payload\assets\        payload\vlc\
 dist\MegaOke\          (PyInstaller output)
 ```
 
@@ -436,15 +440,11 @@ ArchitecturesInstallIn64BitMode=x64compatible
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
-Name: "sound88emu";  Description: "Copy the 88emu Sound Canvas player (GPLv3)"; GroupDescription: "Sound module:"; Flags: unchecked
-Name: "loopmidi";    Description: "Copy the loopMIDI installer (run it separately, needs admin)"; GroupDescription: "Sound module:"; Flags: unchecked
 
 [Files]
 Source: "{#SourceRoot}\dist\MegaOke\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceRoot}\payload\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourceRoot}\payload\vlc\*";    DestDir: "{app}\vlc";    Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#SourceRoot}\payload\88emu\*";  DestDir: "{app}\88emu";  Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: sound88emu
-Source: "{#SourceRoot}\payload\redist\loopMIDISetup.exe"; DestDir: "{app}\redist"; Flags: ignoreversion; Tasks: loopmidi
 Source: "{#SourceRoot}\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -454,8 +454,6 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
-; driver install must be a deliberate, elevated step:
-Filename: "{app}\redist\loopMIDISetup.exe"; Description: "Install loopMIDI (requires admin + reboot)"; Flags: nowait postinstall; Tasks: loopmidi
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"

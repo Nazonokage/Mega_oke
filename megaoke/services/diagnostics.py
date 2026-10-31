@@ -583,18 +583,17 @@ class DiagnosticDialog(QDialog):
 
     def check_vlc(self):
         if HAVE_VLC:
-            try:
-                import vlc
-                inst = vlc.Instance()
-                ver = vlc.libvlc_get_version().decode()
+            from megaoke.media import vlc_runtime
+
+            version = vlc_runtime.version()
+            if version:
                 QMessageBox.information(self, "Library Status",
-                    f"Library VLC is LOADED.\nVersion: {ver}")
-                app_logger.log(f"[Diag] VLC OK — version {ver}")
-                inst.release()
-            except Exception as e:
+                    f"Library VLC is LOADED.\nVersion: {version}")
+                app_logger.log(f"[Diag] VLC OK — version {version}")
+            else:
                 QMessageBox.warning(self, "VLC Issue",
-                    f"VLC imported but failed to init: {e}")
-                app_logger.log(f"[Diag] VLC init error: {e}")
+                    "VLC imported but failed to initialise the library.")
+                app_logger.log("[Diag] VLC init error")
         else:
             QMessageBox.critical(self, "VLC Status",
                 "VLC module NOT found or DLLs missing.")

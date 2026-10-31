@@ -44,29 +44,9 @@ from typing import Optional, List
 # ---------------------------------------------------------------------------
 # Config path  (same convention as config.py / SETTINGS_PATH)
 # ---------------------------------------------------------------------------
-# __compiled__ is a built-in constant injected by Nuitka in every compiled
-# module. __compiled__.containing_dir always points to the directory of the
-# real .exe on disk — even in onefile mode where sys.executable and __file__
-# point to the temp extraction directory instead.
-# We use try/except NameError so this runs unmodified under plain Python too.
-def _get_app_root() -> str:
-    # 1. Nuitka (onefile or standalone):
-    try:
-        return __compiled__.containing_dir  # type: ignore[name-defined]
-    except NameError:
-        pass
+from megaoke.core.paths import app_root
 
-    # 2. PyInstaller (onefile or onefolder):
-    if getattr(sys, "_MEIPASS", None) is not None or getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-
-    # 3. Plain Python:
-    #    <repo>/megaoke/media/bassmidi.py -> app root is two levels up.
-    return os.path.abspath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
-    )
-
-_APP_ROOT = _get_app_root()
+_APP_ROOT = app_root()
 
 # Store bassmidi config in the user's home directory (C:/Users/<username>)
 # so it survives app reinstalls and is writable regardless of install location.

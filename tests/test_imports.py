@@ -18,6 +18,7 @@ MODULES = [
     "megaoke.core.config",
     "megaoke.core.credits",
     "megaoke.core.licensing",
+    "megaoke.core.paths",
     "megaoke.core.romanizer",
     "megaoke.core.utils",
     "megaoke.db.parsers",
@@ -27,6 +28,10 @@ MODULES = [
     "megaoke.karaoke.tempo_utils",
     "megaoke.media.audio",
     "megaoke.media.bassmidi",
+    "megaoke.media.midi_devices",
+    "megaoke.media.ports",
+    "megaoke.media.video",
+    "megaoke.media.vlc_runtime",
     "megaoke.resources.resources_rc",
     "megaoke.services.cli_args",
     "megaoke.services.diagnostics",
@@ -93,6 +98,15 @@ class TestLayout(unittest.TestCase):
 
 
 class TestImportHygiene(unittest.TestCase):
+    # The VLC binding may only appear inside the media package (plus the single
+    # availability probe in config, which only answers "is it installed?").
+    VLC_ALLOWED = {
+        "megaoke/core/config.py",
+        "megaoke/media/audio.py",
+        "megaoke/media/video.py",
+        "megaoke/media/vlc_runtime.py",
+    }
+
     def test_no_star_imports(self):
         """`from x import *` hides the real dependency graph; keep it banned."""
         offenders = []
@@ -112,6 +126,24 @@ class TestImportHygiene(unittest.TestCase):
     def test_no_duplicate_module_trees(self):
         """Nothing may shadow a package module from the repo root."""
         self.assertFalse(os.path.exists(os.path.join(ROOT, "megaoke", "megaoke")))
+
+    def test_vlc_is_confined_to_the_media_package(self):
+        offenders = []
+        for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, "megaoke")):
+            dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+            for name in filenames:
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                if rel in self.VLC_ALLOWED:
+                    continue
+                with open(path, "r", encoding="utf-8") as fh:
+                    for lineno, line in enumerate(fh, 1):
+                        code = line.split("#", 1)[0].strip()
+                        if code.startswith(("import vlc", "from vlc import")):
+                            offenders.append(f"{rel}:{lineno}")
+        self.assertEqual(offenders, [], f"vlc imported outside media/: {offenders}")
 
 
 if __name__ == "__main__":

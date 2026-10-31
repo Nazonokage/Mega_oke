@@ -32,7 +32,8 @@ import re
 
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QTextBrowser, QDialogButtonBox
 
-from megaoke.core.config import APP_ROOT, resource_path
+from megaoke.core.config import APP_ROOT
+from megaoke.core.paths import resource_path
 
 CHANGELOG_FILENAME = "Changelogs.md"
 

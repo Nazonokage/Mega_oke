@@ -6,6 +6,8 @@ import time
 import io
 from typing import Optional
 
+from megaoke.media.midi_devices import resolve_output_name
+
 # Ensure mido and its components are available if installed
 try:
     import mido
@@ -37,55 +39,13 @@ from PyQt5.QtCore import QObject, QUrl, QTimer, QMutex, pyqtSignal, pyqtSlot, Qt
 from PyQt5.QtMultimedia import QMediaPlayer, QMediaContent
 
 
-# --- VLC path setup (must happen BEFORE import vlc) ---
-# When frozen with PyInstaller or Nuitka, VLC's libvlc.dll and its plugins
-# folder must be discoverable. We ship them beside the .exe in a "vlc" subfolder.
-def _get_exe_dir() -> str:
-    """Returns the directory of the real .exe on disk for all runtimes."""
-    try:
-        return __compiled__.containing_dir  # type: ignore[name-defined]
-    except NameError:
-        pass
-    if getattr(sys, "_MEIPASS", None) is not None or getattr(sys, "frozen", False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-    # <repo>/megaoke/media/audio.py -> app root is two levels up.
-    return os.path.abspath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
-    )
+# --- VLC runtime setup (must happen BEFORE 'import vlc') ---
+# The bundled-vlc layout lives in megaoke.media.vlc_runtime; prepare() is
+# idempotent, so calling it here covers direct imports of this module while the
+# app entry point still does it first.
+from megaoke.media.vlc_runtime import prepare as prepare_vlc_runtime
 
-
-def _setup_vlc_path():
-    is_pyinstaller = getattr(sys, "_MEIPASS", None) is not None
-    is_frozen = getattr(sys, "frozen", False)
-    try:
-        _compiled_exists = __compiled__ is not None  # type: ignore[name-defined]
-        is_nuitka = True
-    except NameError:
-        is_nuitka = False
-
-    if not (is_pyinstaller or is_nuitka or is_frozen):
-        return
-
-    exe_dir = _get_exe_dir()
-    vlc_dir = os.path.join(exe_dir, "vlc")
-
-    if os.path.isdir(vlc_dir):
-        os.environ.setdefault("PYTHON_VLC_LIB_PATH", vlc_dir)
-        plugins_dir = os.path.join(vlc_dir, "plugins")
-        if os.path.isdir(plugins_dir):
-            os.environ.setdefault("VLC_PLUGIN_PATH", plugins_dir)
-        path = os.environ.get("PATH", "")
-        if vlc_dir not in path:
-            os.environ["PATH"] = vlc_dir + os.pathsep + path
-
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass and os.path.isdir(meipass):
-        path = os.environ.get("PATH", "")
-        if meipass not in path:
-            os.environ["PATH"] = meipass + os.pathsep + path
-
-
-_setup_vlc_path()
+prepare_vlc_runtime()
 
 # Import VLC
 try:
@@ -479,7 +439,7 @@ class MidiPlayerThread(threading.Thread):
 
                 if self.dual_mode:
                     try:
-                        self.outport_sec = self._open_port_by_name(self.output_name_sec)
+                        self.outport_sec = self._open_port_by_name(self.output_name_sec, port_index=1)
                     except:
                         self.outport_sec = None
 
@@ -685,7 +645,7 @@ class MidiPlayerThread(threading.Thread):
         if transpose_changed and send_notes_off:
             self.reset_midi_output()
 
-    def _open_port_by_name(self, name):
+    def _open_port_by_name(self, name, port_index=0, _allow_fallback=True):
         if name == "Soundfont (BASSMIDI) Port 0":
             try:
                 from megaoke.media.bassmidi import open_bassmidi_port
@@ -734,6 +694,20 @@ class MidiPlayerThread(threading.Thread):
             available_names = mido.get_output_names()
         except Exception:
             available_names = []
+
+        # The saved device may be gone: a loopMIDI port removed with its driver,
+        # an 88emu input on a machine where the emulator is not running, or a
+        # settings file copied from another PC. Fall back to the built-in
+        # soundfont synth instead of failing the song.
+        if _allow_fallback:
+            fallback, changed = resolve_output_name(name, available_names, port_index)
+            if changed and fallback:
+                print(f"[MIDI] '{name}' is unavailable - falling back to '{fallback}'")
+                try:
+                    return self._open_port_by_name(fallback, port_index, _allow_fallback=False)
+                except Exception as exc:
+                    print(f"[MIDI] Fallback '{fallback}' failed too: {exc}")
+
         raise RuntimeError(
             f"[MIDI] Device '{name}' not found. Available: {available_names}"
         )
@@ -950,6 +924,19 @@ class MP3Player(QObject):
             return self.player.get_state() == vlc.State.Playing
         except Exception:
             return False
+
+    def is_finished(self) -> bool:
+        """True once playback has ended, been stopped, or failed.
+
+        Used by polling call sites (music box) so they do not have to import
+        the VLC binding just to inspect a state enum.
+        """
+        try:
+            return self.player.get_state() in (
+                vlc.State.Ended, vlc.State.Stopped, vlc.State.Error,
+            )
+        except Exception:
+            return True
 
     @property
     def media_player(self):

@@ -58,19 +58,19 @@ below still applies — the only change is the package each file sits in:
 | Package | Modules |
 |---|---|
 | `megaoke/` | `__init__` (version), `__main__`, `app.py` (was `megaoke.pyw`) |
-| `megaoke/core/` | `config` (now **Qt-free**: paths, constants, `HAVE_MIDO`/`HAVE_VLC`), `utils`, `licensing`, `credits`, `romanizer`, `anti_emulator` |
+| `megaoke/core/` | `config` (now **Qt-free**: paths, constants, `HAVE_MIDO`/`HAVE_VLC`), `paths` (single APP_ROOT/user-data resolver), `utils`, `licensing`, `credits`, `romanizer`, `anti_emulator` |
 | `megaoke/db/` | `parsers` |
 | `megaoke/karaoke/` | `queue` (was `queue_manager`), `lyrics_sync`, `tempo_utils`, `chord_detector` |
-| `megaoke/media/` | `audio`, `bassmidi` |
+| `megaoke/media/` | `audio`, `bassmidi`, `video` (VLC frame source), `vlc_runtime` (one VLC bootstrap), `ports` (backend contract), `midi_devices` (device failover) |
 | `megaoke/services/` | `cli_args`, `diagnostics`, `remote/{server,protocol,actions}` |
 | `megaoke/ui/` | `painter` (`ui_painter`), `painter_4lines`, `overlays`, `dialogs`, `setup_screen` (`k_setup`), `scoring`, `dotmatrix_display`, `dotmatrix_marquee`, `marquee_overlay`, `changelogs` |
 | `megaoke/resources/` | `resources_rc` (generated) |
 
 Also gone: every `from config import *` (14 of them) and the ~40 dead Qt
 re-exports inside `config.py`. `megaoke.pyw` at the repo root is now a 6-line
-launcher. Verification lives in `tests/` (61 tests) plus
+launcher. Verification lives in `tests/` (81 tests) plus
 `tools/smoke_ui.py` (offscreen `KaraokeApp` construction); run both with
-`pwsh -File tools\run_checks.ps1`.
+`tools\run_checks.cmd`.
 
 ---
 
@@ -80,9 +80,9 @@ launcher. Verification lives in `tests/` (61 tests) plus
 megaoke.pyw  (module import time)
  ├─ os.environ["QT_MULTIMEDIA_PREFERRED_PLUGINS"] = "windowsmediafoundation"
  ├─ SetProcessDpiAwareness(1)
- ├─ setup_vlc_runtime()          ← runs BEFORE config import; resolves vlc/ dir,
- │                                 unzips plugins.zip if needed, sets
- │                                 PYTHON_VLC_LIB_PATH / VLC_PLUGIN_PATH / PATH
+ ├─ megaoke.media.vlc_runtime.prepare()   ← runs BEFORE the vlc import; resolves
+ │                                          vlc/ dir, unzips plugins.zip, sets
+ │                                          PYTHON_VLC_LIB_PATH / VLC_PLUGIN_PATH / PATH
  ├─ import vlc, cv2 (optional)
  ├─ from megaoke.core import config; megaoke.db.parsers; megaoke.media.audio;
  │  megaoke.ui.dialogs / painter (explicit names only — no wildcards)
@@ -282,32 +282,40 @@ Search order: `APP_ROOT` → `sys._MEIPASS` → `ctypes.util.find_library`. So t
 
 | Dependency | Required? | What it does for MegaOke | Shipping consideration |
 |---|---|---|---|
-| **VLC 3.0.x runtime** (`libvlc.dll`, `libvlccore.dll`, `plugins/`) | **Yes** — MP3 + all video | `python-vlc` is only a binding; without libvlc, `HAVE_VLC=False` and everything except MIDI dies | You can bundle: put `vlc/` next to the EXE — `setup_vlc_runtime()` already prefers `APP_ROOT/vlc/libvlc.dll` and extracts `plugins.zip`. VLC is **LGPL/GPL** → include licence text, keep it a separate folder |
-| **Soundfont `.sf2/.sf3/.dls`** | Only for the internal BASSMIDI synth | Software synth path (`Soundfont (BASSMIDI) Port 0/1`) — zero external apps needed | Soundfonts have their own licences; do not bundle a commercial one |
-| **loopMIDI** | **Yes, in your deployment** | Virtual MIDI cable: MegaOke sends MIDI → `loopMIDI Port` → the sound module | Third-party installer (bundled `loopMIDISetup_1_0_16_27.exe`); installs a kernel driver → **needs admin** and a reboot/logoff; Tobias Erichsen licence (freeware, redistribution not granted by default) |
-| **88Emu** (`88emuPlayer.exe`, `88EmuCli.exe`) | **Yes, in your deployment** | Roland Sound Canvas **SC-88/SC-88Pro** emulator — the actual GM/GS sound source that makes MIDI songs sound right | **GPLv3**; ships *no ROMs* — the operator must supply ROM files, and *that* is their legal responsibility. Windows build has **no virtual MIDI ports** (per its own README §Settings) → hence loopMIDI |
+| **VLC 3.0.x runtime** (`libvlc.dll`, `libvlccore.dll`, `plugins/`) | **Yes** — MP3 + all video | `python-vlc` is only a binding; without libvlc, `HAVE_VLC=False` and everything except MIDI dies | You can bundle: put `vlc/` next to the EXE — `megaoke.media.vlc_runtime.prepare()` prefers `APP_ROOT/vlc/libvlc.dll` and extracts `plugins.zip`. VLC is **LGPL/GPL** → include licence text, keep it a separate folder |
+| **Soundfont `.sf2/.sf3/.dls`** | **Yes for the default path** | Software synth (`Soundfont (BASSMIDI) Port 0/1`) — zero external apps, no driver, no admin | Soundfonts have their own licences; do not bundle a commercial one |
+| **loopMIDI** | **No longer required** | Virtual MIDI cable used *only* when routing to an external module / emulator | Kernel driver → admin + reboot. Not shipped by the installer any more; if a saved port disappears, `midi_devices.resolve_output_name()` falls back to BASSMIDI and logs it |
+| **88Emu** (`88emuPlayer.exe`, `88EmuCli.exe`) | **Optional** | Roland Sound Canvas **SC-88/SC-88Pro** emulator — alternative sound source for venues that want it | **GPLv3**; ships *no ROMs* (operator's responsibility). Windows build has no virtual MIDI ports → would still need loopMIDI |
 | **Microphone** | Only for "By MIC" scoring | Score accuracy | hardware |
 | **Display / projector** | For projector mode, dot-matrix | — | hardware |
 
-### 8.4 Why those three are "required" — the MIDI signal chain
+### 8.4 The two MIDI chains (and why the external one is now optional)
+
+**Default (shipped) — no external app, no driver:**
 
 ```
-MegaOke (karaoke.pyw)
-   │  mido / winmm  →  MIDI OUT device "loopMIDI Port"
-   ▼
-loopMIDI (virtual loopback cable, Windows kernel driver)
-   │  appears as MIDI IN "loopMIDI Port" to any app
-   ▼
-88emuPlayer  ── emulates SC-88Pro firmware + ROM waves ──►  speakers
+MegaOke ──► bassmidi.py (BASS + BASSMIDI + assets\sf2\<bank>.sf2) ──► speakers
 ```
 
-and the parallel path the code *also* supports:
+The code's own defaults already point here (`Soundfont (BASSMIDI) Port 0/1`,
+`dual_midi_port: True`), and it sends proper **GS Reset / GM System On** sysex, so
+this is a first-class path rather than a fallback.
+
+**Optional (venue choice) — the old chain:**
 
 ```
-MegaOke ──► bassmidi.py (BASS + BASSMIDI + mega.sf2) ──► speakers
+MegaOke  ──mido/winmm──►  "loopMIDI Port"  ──►  loopMIDI (kernel driver)
+                                                    │
+                                                    ▼
+                                              88emuPlayer (SC-88Pro + ROMs) ──► speakers
 ```
 
-**That second path is your biggest packaging win:** if you ship a decent GM/GS soundfont, the installer no longer needs loopMIDI (driver + admin + reboot) or 88emu (GPLv3 + ROM legality). Sound quality vs. an SC-88Pro is the trade-off — the code already sends proper **GS Reset / GM System On** sysex, so both paths are first-class.
+This still works when selected in Settings, but it is no longer installed by
+default: it needs a kernel driver (admin + reboot), a GPLv3 emulator, and ROM
+images the operator must source. If the saved port has disappeared — driver
+removed, emulator uninstalled, settings copied from another PC — `megaoke.media.
+midi_devices.resolve_output_name()` quietly falls back to the BASSMIDI port and
+logs the substitution instead of failing at song start.
 
 ### 8.5 OS APIs used (no installer action, just awareness)
 
