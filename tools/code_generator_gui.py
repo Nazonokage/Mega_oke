@@ -6,20 +6,26 @@ Bottom: "Generate Grid PDF" — a printable, cut-out sheet of vouchers
 (US Letter, 3 columns x 8 rows = 24 vouchers per page, as many pages
 as you choose).
 
-Keep this next to credits.py (it reuses SECRET_KEY, the alphabet, the
-checksum and the tier table from there, so codes always match MegaOke).
-No third-party packages needed — the PDF is written directly.
+It reuses megaoke/core/credits.py (SECRET_KEY, alphabet, checksum, tier table),
+so codes always match the player. No third-party packages needed — the PDF is
+written directly.
 
-Run:  python code_generator_gui.py
+Run from the repo root:  python tools\\code_generator_gui.py
 """
 
 import os
 import secrets
+import sys
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from megaoke.core import credits
+# This file lives one level below the package, so add the repo root before
+# importing it — otherwise "python tools\code_generator_gui.py" fails with
+# ModuleNotFoundError: No module named 'megaoke'.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from megaoke.core import credits  # noqa: E402
 
 TIER_ORDER = ["A", "B"]
 MAX_PAGES = 50

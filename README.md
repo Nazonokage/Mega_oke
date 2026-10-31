@@ -90,7 +90,8 @@ given (`"coin_mode_enabled": false`), which is why no voucher UI was visible.
 | Choose which ticket pays | **Ctrl+T** cycles Auto → #1 → #2 … |
 | Code tiers | `megaoke/core/credits.py` → `TIERS`: **A = ₱10 → 2 songs**, **B = ₱15 → 4 songs** |
 | Ledger | `~/megaoke_credits.json` (tickets, balance, every redeemed code — a code can never be redeemed twice) |
-| Code generator | `python tools\code_generator_gui.py` — operator tool, prints codes and a cut-out PDF sheet. Keep it off the karaoke PC. |
+| Code generator | `python tools\code_generator_gui.py` — operator tool (Tkinter), makes codes + a cut-out PDF sheet. Keep it off the karaoke PC. |
+| Quick codes (CLI) | `python -m megaoke.core.credits A -n 10` — reference implementation at the bottom of `credits.py`; also the spec to port to a standalone exe |
 
 `SECRET_KEY` in `megaoke/core/credits.py` is still the placeholder
 `CHANGE-ME-…`. Change it before going live (the generator imports the same
