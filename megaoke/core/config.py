@@ -121,7 +121,11 @@ def _get_app_root():
         return os.path.dirname(os.path.abspath(sys.executable))
 
     # 3. Plain Python (dev / source run):
-    return os.path.dirname(os.path.abspath(__file__))
+    #    __file__ lives at <repo>/megaoke/core/config.py, so the app root (the
+    #    folder that holds 'assets') is two levels up.
+    return os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
+    )
 
 APP_ROOT = _get_app_root()
 # Debug: logs APP_ROOT at startup — safe to leave on, costs nothing

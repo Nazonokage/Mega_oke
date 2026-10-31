@@ -28,23 +28,17 @@ with open(os.path.join(_PROFILE, "megaoke.json"), "w", encoding="utf-8") as fh:
 
 
 def main() -> int:
-    import importlib.machinery
-    import importlib.util
-
     from PyQt5.QtCore import QTimer
     from PyQt5.QtWidgets import QApplication
 
-    path = os.path.join(ROOT, "megaoke.pyw")
-    loader = importlib.machinery.SourceFileLoader("megaoke_entry", path)
-    spec = importlib.util.spec_from_loader("megaoke_entry", loader)
-    entry = importlib.util.module_from_spec(spec)
-    loader.exec_module(entry)
-    print("[smoke] entry module loaded")
+    from megaoke.app import KaraokeApp
+
+    print("[smoke] package import OK (megaoke.app)")
 
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
 
-    window = entry.KaraokeApp()
+    window = KaraokeApp()
     print("[smoke] KaraokeApp constructed")
 
     window.resize(1280, 720)

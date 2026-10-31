@@ -1,7 +1,7 @@
 """Queue semantics — reservation order, priority inserts, repeat re-insertion."""
 import unittest
 
-from queue_manager import QueueEntry, QueueManager
+from megaoke.karaoke.queue import QueueEntry, QueueManager
 
 
 class TestQueueManager(unittest.TestCase):

@@ -22,7 +22,7 @@ x86/x64 and there's no Android filesystem or touch-only input underneath.
 
 Usage (call ONCE, at the very top of main(), before QApplication):
 
-    from anti_emulator import is_android_emulated
+    from megaoke.core.anti_emulator import is_android_emulated
     detected, reasons = is_android_emulated()
     if detected:
         ...

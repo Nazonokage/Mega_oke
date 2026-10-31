@@ -1,4 +1,4 @@
-from config import *
+from megaoke.core.config import *
 import unicodedata
 
 class ByteStream:

@@ -12,7 +12,7 @@ Provides two rendering backends for all in-screen overlays:
 
 Both backends are accessed through a single public entry point:
 
-    from ui_overlays import OverlayRenderer
+    from megaoke.ui.overlays import OverlayRenderer
 
     # In VanbascoPainter.__init__ (or wherever painter lives):
     self.overlay_renderer = OverlayRenderer(painter_ref=self)
@@ -56,7 +56,7 @@ from PyQt5.QtGui import (
 )
 
 if TYPE_CHECKING:
-    from ui_painter import VanbascoPainter
+    from megaoke.ui.painter import VanbascoPainter
 
 
 # ─────────────────────────────────────────────────────────────────────────────

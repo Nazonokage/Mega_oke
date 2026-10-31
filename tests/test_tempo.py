@@ -1,7 +1,7 @@
 """Tempo-map maths — the clock the lyrics, MIDI and video sync all depend on."""
 import unittest
 
-from tempo_utils import (
+from megaoke.karaoke.tempo_utils import (
     DEFAULT_MPQN,
     bpm_to_mpqn,
     build_tempo_map,

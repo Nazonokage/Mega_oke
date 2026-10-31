@@ -61,7 +61,10 @@ def _get_app_root() -> str:
         return os.path.dirname(os.path.abspath(sys.executable))
 
     # 3. Plain Python:
-    return os.path.dirname(os.path.abspath(__file__))
+    #    <repo>/megaoke/media/bassmidi.py -> app root is two levels up.
+    return os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
+    )
 
 _APP_ROOT = _get_app_root()
 

@@ -11,7 +11,7 @@ Transpose-awareness:
     So chord root names automatically reflect the current key.
 
 Usage:
-    from chord_detector import ChordDetector
+    from megaoke.karaoke.chord_detector import ChordDetector
     detector = ChordDetector()
     chord_name = detector.detect(active_notes_set, is_drum_flags)
 

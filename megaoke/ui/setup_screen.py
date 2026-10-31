@@ -25,7 +25,7 @@ Signals (QObject)
     dismissed         — emitted when Discard/Exit/Esc is pressed
 """
 
-from config import *          # brings in Qt5, QColor, QFont, etc. from config.py
+from megaoke.core.config import *          # brings in Qt5, QColor, QFont, etc. from config.py
 from PyQt5.QtGui import QLinearGradient   # not exported by config's wildcard
 import math
 
@@ -1620,7 +1620,7 @@ class SetupScreen(QObject):
         names = self._midi_names
         if not names:
             try:
-                from audio import get_output_names as _get_output_names
+                from megaoke.media.audio import get_output_names as _get_output_names
                 names = _get_output_names()
             except Exception:
                 pass
@@ -1629,7 +1629,7 @@ class SetupScreen(QObject):
                     import mido
                     names = list(mido.get_output_names())
                     try:
-                        from bassmidi import inject_bassmidi_into_device_list
+                        from megaoke.media.bassmidi import inject_bassmidi_into_device_list
                         names = inject_bassmidi_into_device_list(names)
                     except Exception:
                         pass
@@ -1773,7 +1773,7 @@ def install_setup_screen(painter_widget, main_window) -> "SetupScreen":
     and patches painter/main-window events.
 
     Usage in KaraokeApp.__init__:
-        from k_setup import install_setup_screen
+        from megaoke.ui.setup_screen import install_setup_screen
         self.setup_screen = install_setup_screen(self.painter, self)
     """
     from PyQt5.QtWidgets import QShortcut
@@ -1803,14 +1803,14 @@ def install_setup_screen(painter_widget, main_window) -> "SetupScreen":
             screen.load_settings(main_window.settings)
             # Fetch fresh MIDI names (including BASSMIDI virtual ports) every time we open
             try:
-                from audio import get_output_names as _get_out
+                from megaoke.media.audio import get_output_names as _get_out
                 screen.set_midi_names(_get_out())
             except Exception:
                 try:
                     import mido
                     names = list(mido.get_output_names())
                     try:
-                        from bassmidi import inject_bassmidi_into_device_list
+                        from megaoke.media.bassmidi import inject_bassmidi_into_device_list
                         names = inject_bassmidi_into_device_list(names)
                     except Exception:
                         pass

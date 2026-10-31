@@ -124,7 +124,7 @@ import struct
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from remote_actions import (
+from megaoke.services.remote.actions import (
     ACTION_PLAY_PAUSE,
     ACTION_PLAY,
     ACTION_RESERVE,

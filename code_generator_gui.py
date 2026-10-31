@@ -18,7 +18,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-import credits
+from megaoke.core import credits
 
 TIER_ORDER = ["A", "B", "C"]
 

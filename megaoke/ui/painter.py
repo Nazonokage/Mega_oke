@@ -1,10 +1,10 @@
-import ui_painter_4lines
-import romanizer
-import scoring as _scoring_module
-from config import *
+from megaoke.ui import painter_4lines as ui_painter_4lines
+from megaoke.core import romanizer
+from megaoke.ui import scoring as _scoring_module
+from megaoke.core.config import *
 from collections import OrderedDict                          # <-- idagdag ito
 from PyQt5.QtGui import QMovie, QPolygonF, QTransform, QLinearGradient
-from ui_overlays import OverlayRenderer
+from megaoke.ui.overlays import OverlayRenderer
 
 class VanbascoPainter(QWidget):
     # Emitted when a touch/click action is confirmed from the popup.
@@ -2102,7 +2102,7 @@ class VanbascoPainter(QWidget):
         sel_idx = self.search_data['selection']
 
         # Sliding window shared with ui_overlays (same state in search_data['start'])
-        from ui_overlays import search_window_start
+        from megaoke.ui.overlays import search_window_start
         start_idx = search_window_start(self.search_data, len(results), rows_visible)
 
         visible_items = results[start_idx : start_idx + rows_visible]

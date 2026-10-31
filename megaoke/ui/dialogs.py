@@ -1,14 +1,14 @@
 import re
 import os 
-from audio import get_output_names
-from config import *
-from utils import *
-from licensing import get_hwid, LicenseManager
-from diagnostics import DiagnosticDialog
-from changelogs import ChangelogDialog
+from megaoke.media.audio import get_output_names
+from megaoke.core.config import *
+from megaoke.core.utils import *
+from megaoke.core.licensing import get_hwid, LicenseManager
+from megaoke.services.diagnostics import DiagnosticDialog
+from megaoke.ui.changelogs import ChangelogDialog
 import datetime
 try:
-    from dotmatrix_display import DotMatrixDisplay
+    from megaoke.ui.dotmatrix_display import DotMatrixDisplay
 except Exception as _dm_err:     # keep the old VFD readout as a fallback
     print(f"[DotMatrix] unavailable, using VFD: {_dm_err}")
     DotMatrixDisplay = None
@@ -110,7 +110,7 @@ from PyQt5.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QP
 from PyQt5.QtGui import (QFont, QIcon, QKeySequence, QKeyEvent, QColor, QPixmap, QPainter,
                           QPainterPath, QFontMetrics)
 from PyQt5.QtCore import Qt, QSize, QTimer, QEvent, QThread, pyqtSignal as _pyqtSignal
-import resources_rc
+from megaoke.resources import resources_rc
 
 class _MidiNamesWorker(QThread):
     """Queries MIDI output names off the UI thread to avoid blocking the Settings dialog."""
@@ -118,7 +118,7 @@ class _MidiNamesWorker(QThread):
 
     def run(self):
         try:
-            from audio import get_output_names
+            from megaoke.media.audio import get_output_names
             names = get_output_names()
         except Exception:
             names = []
@@ -1153,7 +1153,7 @@ from PyQt5.QtWidgets import (QWidget as _QWidget, QVBoxLayout as _QVBoxLayout,
                              QHeaderView as _QHeaderView,
                              QAbstractItemView as _QAbstractItemView,
                              QSizePolicy as _QSizePolicy, QFrame as _QFrame)
-import credits as _credits
+from megaoke.core import credits as _credits
 
 
 class ProjectorVoucherBox(_QFrame):
@@ -6873,7 +6873,7 @@ class SettingsDialog(QDialog):
     def _open_bassmidi_settings(self):
         """Open the standalone BASSMIDI settings dialog."""
         try:
-            from bassmidi import BassMidiSettingsDialog, bassmidi_driver
+            from megaoke.media.bassmidi import BassMidiSettingsDialog, bassmidi_driver
             dlg = BassMidiSettingsDialog(self, bassmidi_driver)
             dlg.exec_()
         except Exception as e:
@@ -6999,7 +6999,7 @@ class SettingsDialog(QDialog):
     # ── Marquee sub-tab (LED marquee on the Projector Remote dot matrix) ──
     def setup_marquee_tab(self):
         """Builds the '📜 Marquee' sub-tab inside the Display tab."""
-        from dotmatrix_marquee import (DEFAULTS as MQ, SHOW_WHEN as MQ_WHEN,
+        from megaoke.ui.dotmatrix_marquee import (DEFAULTS as MQ, SHOW_WHEN as MQ_WHEN,
                                        MAX_LINES as MQ_MAX, MIN_LINES as MQ_MIN)
         cs = self.current_settings
         g = lambda k: cs.get(k) if cs.get(k) is not None else MQ[k]
@@ -7108,7 +7108,7 @@ class SettingsDialog(QDialog):
         }
 
     def _reset_marquee_defaults(self):
-        from dotmatrix_marquee import DEFAULTS as MQ
+        from megaoke.ui.dotmatrix_marquee import DEFAULTS as MQ
         self.marquee_enable_check.setChecked(MQ['marquee_enabled'])
         self.marquee_count_spin.setValue(MQ['marquee_line_count'])
         for e, t in zip(self.marquee_line_edits, MQ['marquee_lines']):

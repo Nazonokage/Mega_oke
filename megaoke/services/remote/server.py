@@ -4,11 +4,11 @@ import socket
 import os
 import sys
 from PyQt5.QtCore import QThread, pyqtSignal, QObject
-from config import IDX_DIR
+from megaoke.core.config import IDX_DIR
 
 # --- REMOTE UPGRADE: BINARY PROTOCOL IMPORT ---
 try:
-    import remote_protocol
+    from megaoke.services.remote import protocol as remote_protocol
 
     HAVE_REMOTE_PROTOCOL = True
 except ImportError:

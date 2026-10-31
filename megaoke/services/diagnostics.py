@@ -13,10 +13,10 @@ from PyQt5.QtWidgets import (QDialog, QVBoxLayout, QPushButton, QLabel,
                              QSplitter, QWidget, QFrame)
 from PyQt5.QtCore import Qt, QObject, pyqtSignal, QTimer, QUrl
 from PyQt5.QtGui import QIcon, QFont, QColor, QTextCursor, QDesktopServices, QPixmap
-from config import PLF_DIR, HAVE_VLC
-from audio import MidiPlayerThread, MP3Player, MidiSFXPlayer
-import resources_rc
-from licensing import LicenseManager
+from megaoke.core.config import PLF_DIR, HAVE_VLC
+from megaoke.media.audio import MidiPlayerThread, MP3Player, MidiSFXPlayer
+from megaoke.resources import resources_rc
+from megaoke.core.licensing import LicenseManager
 
 
 # ===========================================================================
@@ -719,7 +719,7 @@ def _build_crash_report(exc_type, exc_value, exc_tb, origin: str = "main",
 
     hwid = "unknown"
     try:
-        from licensing import LicenseManager as _LM
+        from megaoke.core.licensing import LicenseManager as _LM
         hwid = _LM.get_hwid()
     except Exception:
         pass

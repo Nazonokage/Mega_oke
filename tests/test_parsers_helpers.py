@@ -1,10 +1,10 @@
 """Pure helpers in parsers.py / utils.py: encoding selection, VLQ, clamping."""
 import unittest
 
-import parsers
-import utils
-from parsers import clamp_u12, clamp_u16, get_encoding_for_language, normalize_sort_key, read_vlq
-from utils import LANGUAGE_TO_CHARSET, translate_text
+from megaoke.db import parsers
+from megaoke.core import utils
+from megaoke.db.parsers import clamp_u12, clamp_u16, get_encoding_for_language, normalize_sort_key, read_vlq
+from megaoke.core.utils import LANGUAGE_TO_CHARSET, translate_text
 
 
 class TestVlq(unittest.TestCase):

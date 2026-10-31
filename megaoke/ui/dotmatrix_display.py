@@ -38,7 +38,7 @@ from PyQt5.QtCore import Qt, QTimer, QRectF
 from PyQt5.QtGui import QPainter, QColor, QFont, QPen
 from PyQt5.QtWidgets import QWidget, QSizePolicy
 
-from dotmatrix_marquee import LedMarquee
+from megaoke.ui.dotmatrix_marquee import LedMarquee
 
 ROWS = 16            # block digits are 14 rows tall (1 row margin)
 MIN_COLS = 59        # 6 block digits * 9 cols + 5 gaps

@@ -1,6 +1,6 @@
 # ui_painter_4lines.py
 import os
-from config import FONT_DIR
+from megaoke.core.config import FONT_DIR
 from PyQt5.QtGui import QFont, QFontMetrics, QColor, QPainter, QBrush, QPen, QMovie
 from PyQt5.QtCore import Qt, QRectF
 

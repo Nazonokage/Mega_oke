@@ -201,7 +201,7 @@ def apply_args_to_window(win, args: dict):
     Translate parsed CLI arguments into actual KaraokeApp method calls.
     `win` is the KaraokeApp instance.
     """
-    from diagnostics import app_logger
+    from megaoke.services.diagnostics import app_logger
 
     if "kill" in args:
         app_logger.log("[CLI] -kill received → exiting")

@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-import credits
+from megaoke.core import credits
 
 
 class TestVoucherCodes(unittest.TestCase):

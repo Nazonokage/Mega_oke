@@ -1,6 +1,6 @@
-from config import *
-from utils import *
-from utils import resolve_charset
+from megaoke.core.config import *
+from megaoke.core.utils import *
+from megaoke.core.utils import resolve_charset
 import zlib
 import glob
 import unicodedata
@@ -8,10 +8,10 @@ import re
 import struct
 import os
 import hashlib
-import romanizer
+from megaoke.core import romanizer
 
 # --- REMOTE UPGRADE: TEMPO UTILS IMPORT ---
-from tempo_utils import build_tempo_map
+from megaoke.karaoke.tempo_utils import build_tempo_map
 
 # ------------------------------------------
 

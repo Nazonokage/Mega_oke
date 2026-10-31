@@ -1,4 +1,4 @@
-from config import *
+from megaoke.core.config import *
 import os
 import sys
 import ctypes
@@ -26,7 +26,7 @@ def get_output_names():
     except Exception:
         names = []
     try:
-        from bassmidi import inject_bassmidi_into_device_list
+        from megaoke.media.bassmidi import inject_bassmidi_into_device_list
         names = inject_bassmidi_into_device_list(names)
     except Exception:
         pass
@@ -49,7 +49,10 @@ def _get_exe_dir() -> str:
         pass
     if getattr(sys, "_MEIPASS", None) is not None or getattr(sys, "frozen", False):
         return os.path.dirname(os.path.abspath(sys.executable))
-    return os.path.dirname(os.path.abspath(__file__))
+    # <repo>/megaoke/media/audio.py -> app root is two levels up.
+    return os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir)
+    )
 
 
 def _setup_vlc_path():
@@ -686,7 +689,7 @@ class MidiPlayerThread(threading.Thread):
     def _open_port_by_name(self, name):
         if name == "Soundfont (BASSMIDI) Port 0":
             try:
-                from bassmidi import open_bassmidi_port
+                from megaoke.media.bassmidi import open_bassmidi_port
                 port = open_bassmidi_port(port_index=0)
                 print("[MIDI] Using BASSMIDI Port 0 (stream 0, ch 1-16).")
                 return port
@@ -696,7 +699,7 @@ class MidiPlayerThread(threading.Thread):
 
         if name == "Soundfont (BASSMIDI) Port 1":
             try:
-                from bassmidi import open_bassmidi_port
+                from megaoke.media.bassmidi import open_bassmidi_port
                 port = open_bassmidi_port(port_index=1)
                 print("[MIDI] Using BASSMIDI Port 1 (stream 1, ch 17-32).")
                 return port
@@ -706,7 +709,7 @@ class MidiPlayerThread(threading.Thread):
 
         if name in ("BASSMIDI", "Soundfont (BASSMIDI)"):
             try:
-                from bassmidi import open_bassmidi_port
+                from megaoke.media.bassmidi import open_bassmidi_port
                 port = open_bassmidi_port(port_index=0)
                 print("[MIDI] Using BASSMIDI (legacy name → Port 0).")
                 return port
