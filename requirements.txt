@@ -1,0 +1,54 @@
+# MegaOke 27.3.67 — Python dependencies
+# =====================================================================
+# Target interpreter: CPython 3.11.x (64-bit).
+#   64-bit matters: bass.dll / bassmidi.dll must match the interpreter.
+#
+#   py -3.11 -m venv .venv
+#   .\.venv\Scripts\activate
+#   pip install -r requirements.txt
+#
+# Versions below are known-good as of the handover. After a successful
+# run from source, freeze the exact resolved set for reproducible builds:
+#   pip freeze > requirements.lock.txt
+# and build from the lock file from then on.
+# =====================================================================
+
+# ---- UI / framework --------------------------------------------------
+PyQt5==5.15.11
+PyQt5-Qt5==5.15.2          # Qt 5.15.2 — matches how resources_rc.py was generated
+PyQt5-sip==12.15.0
+
+# ---- Media -----------------------------------------------------------
+# python-vlc is only the binding. The runtime libvlc must be 3.0.x:
+# the code uses the VLC 3 video_set_callbacks API, NOT the VLC 4 API.
+# Ship libvlc.dll + libvlccore.dll + plugins/ (see PACKAGING_PLAN.md §3).
+python-vlc==3.0.21203
+
+# ---- MIDI ------------------------------------------------------------
+# mido ships a pure-ctypes "win32" backend (winmm), so python-rtmidi is
+# not strictly required. If device enumeration is unreliable on a target
+# machine, install python-rtmidi and set MIDO_BACKEND=mido.backends.rtmidi.
+mido==1.3.3
+
+# ---- Song database ---------------------------------------------------
+# AES for encrypted .mgd databases (parsers.AESCrypto).
+pycryptodome==3.21.0
+
+# ---- Optional features (all import-guarded; the app degrades) --------
+# Remove any line you do not want in the product build.
+opencv-python==4.10.0.84   # cv2  — camera background mode
+websockets==12.0           #      — Smart Link phone remote (handler takes 1 arg)
+pygrabber==0.2             #      — friendly camera names in Settings
+WMI==1.5.1                 #      — camera enumeration fallback
+
+# ---- Lyric romanization (optional, per language) ---------------------
+pypinyin==0.53.0           # Chinese pinyin / ruby
+korean-romanizer==1.0.0    # Korean
+pykakasi==2.2.1            # Japanese
+
+# ---- Build only (not shipped inside the app) -------------------------
+# pyinstaller==6.11.1
+#
+# NOT required for the player:
+#   tkinter     -> stdlib, used only by code_generator_gui.pyw (operator tool)
+#   python-rtmidi -> optional alternative MIDI backend, see note above

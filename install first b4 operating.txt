@@ -1,0 +1,1 @@
+pip install PyQt5 mido python-vlc pycryptodome opencv-python pykakasi pypinyin korean-romanizer websockets pygrabber WMI

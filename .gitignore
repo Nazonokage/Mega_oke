@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Build artifacts
+build/
+dist/
+release/
+payload/
+*.spec.bak
+
+# Local tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log
+
+# Large / external payloads that must never be committed
+*.rar
+*.7z
+*.zip
+*.sf2
+*.sf3
+vlc/
+assets/BGV/
+assets/mtv/
+assets/index/
+
+# OS
+Thumbs.db
+desktop.ini
