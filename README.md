@@ -132,7 +132,7 @@ your real settings, logs or credits.
 | Path | Content |
 |---|---|
 | `<repo or exe>\assets\` | icons, fonts, sounds, sf2, index, BGV, mtv (read-only) |
-| `~\megaoke.json` | user settings (~211 keys). **If the profile is read-only**, settings are read from / written to `%LOCALAPPDATA%\MegaOke\settings.json` instead — the app says so in the status bar |
+| `~\megaoke.json` | user settings (~211 keys). Fallbacks, in order: `%LOCALAPPDATA%\MegaOke\settings.json`, then `<repo or exe>\megaoke_settings.json`. The app says in the status bar which one it uses |
 | `~\bassmidi_config.json` | soundfont / BASS audio config |
 | `~\megaoke_credits.json` | voucher tickets and balance |
 | `~\Documents\MegaOke\megaoke_log.txt` | log + crash dumps |
@@ -153,6 +153,7 @@ Known carry-over: some settings defaults still hold absolute
 
 | File | Purpose |
 |---|---|
+| [docs/KEYBOARD_SHORTCUTS.md](docs/KEYBOARD_SHORTCUTS.md) | every shortcut: rebindable, fixed, search overlay, coin mode |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | module map, dependency matrix, risks |
 | [PACKAGING_PLAN.md](PACKAGING_PLAN.md) | turning this into a signed Setup.exe |
 | [REPLATFORM_PLAN.md](REPLATFORM_PLAN.md) | dropping VLC / loopMIDI / 88emu, media seams |

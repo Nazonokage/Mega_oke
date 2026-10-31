@@ -18,6 +18,7 @@ payload/
 .ruff_cache/
 .tools/
 *.log
+megaoke_settings.json
 
 # Large / external payloads that must never be committed
 *.rar

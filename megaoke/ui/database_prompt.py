@@ -19,7 +19,7 @@ ACTION_SKIP = "skip"
 class DatabasePromptDialog(QDialog):
     """Ask where the song database is, or offer to import one."""
 
-    def __init__(self, current_folder: str = "", parent: QWidget = None):
+    def __init__(self, current_folder: str = "", parent: QWidget = None, reason: str = ""):
         super().__init__(parent)
         self.action = ACTION_SKIP
         self.setWindowTitle("Find your song database")
@@ -32,6 +32,12 @@ class DatabasePromptDialog(QDialog):
         title = QLabel("No song database is set up yet")
         title.setStyleSheet("font-size: 16px; font-weight: bold;")
         layout.addWidget(title)
+
+        if reason:
+            why = QLabel(reason)
+            why.setWordWrap(True)
+            why.setStyleSheet("color: #d08b00; font-weight: bold;")
+            layout.addWidget(why)
 
         body = QLabel(
             "MegaOke needs a folder that contains the song index and its MIDI pack.\n\n"
@@ -88,7 +94,7 @@ class DatabasePromptDialog(QDialog):
         return dialog.action
 
 
-def open_non_modal(parent: QWidget, current_folder: str, on_action) -> DatabasePromptDialog:
+def open_non_modal(parent: QWidget, current_folder: str, on_action, reason: str = "") -> DatabasePromptDialog:
     """Show the prompt without blocking the caller.
 
     First-run safety: this used to be called with exec_() while the main window
@@ -96,7 +102,7 @@ def open_non_modal(parent: QWidget, current_folder: str, on_action) -> DatabaseP
     invisible window and the app never got to show itself. A non-modal window
     cannot block startup, and the operator can ignore it and use F9/F10 instead.
     """
-    dialog = DatabasePromptDialog(current_folder, parent)
+    dialog = DatabasePromptDialog(current_folder, parent, reason)
     dialog.finished.connect(lambda _result=0: on_action(dialog.action))
     dialog.show()
     dialog.raise_()

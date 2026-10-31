@@ -74,6 +74,12 @@ class TestDatabasePromptDialog(unittest.TestCase):
         dialog = DatabasePromptDialog(r"C:\definitely\not\here")
         self.assertIn("folder not found", dialog.path_label.text())
 
+    def test_reason_is_shown(self):
+        dialog = DatabasePromptDialog("", None, "No song folder has been chosen yet.")
+        texts = " ".join(w.text() for w in dialog.findChildren(type(dialog.path_label))
+                         if hasattr(w, "text"))
+        self.assertIn("No song folder has been chosen yet.", texts)
+
 
 class TestNonModalOpen(unittest.TestCase):
     """The first-run prompt must never block startup (regression: it did)."""

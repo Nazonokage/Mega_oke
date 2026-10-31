@@ -19,6 +19,7 @@ import sys
 
 PRIMARY_FILENAME = "megaoke.json"
 FALLBACK_FILENAME = "settings.json"
+PORTABLE_FILENAME = "megaoke_settings.json"
 
 
 def user_data_dir() -> str:
@@ -30,11 +31,20 @@ def user_data_dir() -> str:
 
 
 def candidate_paths() -> list:
-    """Settings locations, most-preferred first."""
+    """Settings locations, most-preferred first.
+
+    1. ``~/megaoke.json`` — historical location, survives reinstalls.
+    2. ``%LOCALAPPDATA%/MegaOke/settings.json`` — writable per-user data folder.
+    3. ``<app root>/megaoke_settings.json`` — last resort for portable installs,
+       a locked-down profile, or a sandboxed shell where both above are denied.
+    """
+    from megaoke.core.paths import app_root
+
     home = os.path.expanduser("~")
     return [
         os.path.join(home, PRIMARY_FILENAME),
         os.path.join(user_data_dir(), FALLBACK_FILENAME),
+        os.path.join(app_root(), PORTABLE_FILENAME),
     ]
 
 

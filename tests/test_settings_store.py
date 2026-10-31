@@ -13,12 +13,13 @@ from megaoke.core import settings_store
 
 
 class TestCandidates(unittest.TestCase):
-    def test_primary_then_localappdata_fallback(self):
+    def test_primary_localappdata_then_portable(self):
         paths = settings_store.candidate_paths()
-        self.assertEqual(len(paths), 2)
+        self.assertEqual(len(paths), 3)
         self.assertTrue(paths[0].endswith("megaoke.json"))
         self.assertTrue(paths[1].endswith("settings.json"))
         self.assertIn("MegaOke", paths[1])
+        self.assertTrue(paths[2].endswith("megaoke_settings.json"))
 
     def test_user_data_dir_is_per_user(self):
         self.assertTrue(settings_store.user_data_dir())
@@ -58,6 +59,15 @@ class TestReadWrite(unittest.TestCase):
         path, error = settings_store.write_settings({"a": 3}, self.paths)
         self.assertIsNone(path)
         self.assertIn("settings.json", error)  # carries the reasons
+
+    def test_uses_the_portable_file_when_the_first_two_fail(self):
+        os.makedirs(self.primary)
+        os.makedirs(self.fallback)
+        portable = os.path.join(self._tmp.name, "megaoke_settings.json")
+        path, error = settings_store.write_settings(
+            {"a": 4}, [self.primary, self.fallback, portable])
+        self.assertEqual(path, portable)
+        self.assertIsNone(error)
 
     def test_read_prefers_the_newest_file(self):
         settings_store.write_settings({"from": "primary"}, self.paths)

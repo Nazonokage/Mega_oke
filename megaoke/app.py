@@ -3412,10 +3412,21 @@ class KaraokeApp(QWidget):
 
         from megaoke.ui.database_prompt import open_non_modal
 
-        self.log_to_status("No song database loaded - asking operator for a folder.")
+        current = self.settings.get('idx_folder_path', '')
+        if not current:
+            reason = "No song folder has been chosen yet."
+        elif not os.path.isdir(current):
+            reason = f"The saved folder is gone:\n{current}"
+        else:
+            from megaoke.db.locate import inspect_database_folder
+
+            info = inspect_database_folder(current)
+            reason = ("That folder has no megidx.idx / megmid yet."
+                      if info.needs_import else "The database could not be loaded.")
+
+        self.log_to_status(f"No song database loaded - {reason}")
         self._db_prompt = open_non_modal(
-            self, self.settings.get('idx_folder_path', ''),
-            self._on_database_prompt_closed,
+            self, current, self._on_database_prompt_closed, reason,
         )
 
     def _on_database_prompt_closed(self, action):
