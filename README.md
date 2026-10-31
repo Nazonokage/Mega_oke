@@ -100,6 +100,27 @@ licensing: anyone with the machine can read the key.
 
 ---
 
+## Video & audio backends (VLC is optional for video)
+
+| What | Backend | Install needed |
+|---|---|---|
+| Background video / MTV / per-song video frames | VLC if libvlc can actually start, otherwise **OpenCV** (`cv2`, already in `requirements.txt`) | **none** — video works without VLC |
+| A video's own audio track, and MP3 / intro audio | VLC 3.0.x (64-bit) | optional; the UI reports `MP3: unavailable` without it |
+
+The decoder is chosen at runtime (`megaoke/media/capabilities.py`): a broken VLC
+install (e.g. a `libvlc.dll` without its `plugins` folder) is skipped instead of
+being trusted. `video_cv.py` decodes with OpenCV and is silent by design;
+background videos are muted anyway.
+
+Check whether a specific clip can be decoded:
+
+```powershell
+python tools\video_probe.py                 # folders from your settings
+python tools\video_probe.py "E:\Videos"     # or a folder you name
+```
+
+---
+
 ## Checks
 
 ```

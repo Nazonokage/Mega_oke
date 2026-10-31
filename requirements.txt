@@ -36,7 +36,10 @@ pycryptodome==3.21.0
 
 # ---- Optional features (all import-guarded; the app degrades) --------
 # Remove any line you do not want in the product build.
-opencv-python==4.10.0.84   # cv2  — camera background mode
+# opencv-python is no longer just the camera: it is also the **video decoder
+# fallback** when libvlc cannot start (no VLC install, or a broken one). Video
+# works without VLC; only the video's own audio track and MP3 need it.
+opencv-python==4.10.0.84   # cv2  — video fallback + camera background
 websockets==12.0           #      — Smart Link phone remote (handler takes 1 arg)
 pygrabber==0.2             #      — friendly camera names in Settings
 WMI==1.5.1                 #      — camera enumeration fallback

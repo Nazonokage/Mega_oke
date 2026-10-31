@@ -20,6 +20,7 @@ _app = None
 _window = None
 _PROFILE = None
 _ORIGINAL_CANDIDATES = None
+DEFAULT_COIN_MODE = None
 
 
 def setUpModule():
@@ -51,18 +52,23 @@ def qapp():
 
 
 def build_window():
-    global _window
+    global _window, DEFAULT_COIN_MODE
     if _window is None:
         qapp()
         from megaoke.app import KaraokeApp
 
         _window = KaraokeApp()
+        DEFAULT_COIN_MODE = _window.settings.get("coin_mode_enabled")
         _window.start_video_playback = lambda *a, **k: None
         _window.update_idle_display = lambda *a, **k: None
     return _window
 
 
 class TestVoucherFlow(unittest.TestCase):
+    def test_ships_in_free_mode(self):
+        """Coin mode is opt-in: a fresh install must not demand vouchers."""
+        self.assertIs(DEFAULT_COIN_MODE, False)
+
     def setUp(self):
         self.window = build_window()
         self._tmp = tempfile.TemporaryDirectory()

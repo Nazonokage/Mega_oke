@@ -54,7 +54,8 @@ from megaoke.db.parsers import (
     build_lines_from_fragments, decode_midi_chunk, decrypt_mgd_payload,
     get_encoding_for_language, is_mgd_path, load_and_parse_megidx, parse_midi_file,
 )
-from megaoke.media.video import VideoWorker
+from megaoke.media.video import create_video_worker
+from megaoke.media.capabilities import video_available
 from megaoke.media.audio import MP3Player, MidiPlayerThread, MidiSFXPlayer, SFXPlayer
 from megaoke.ui.dialogs import (
     AddSongDialog, BatchImportDialog, EditSongDialog, RemoteControlWindow, SettingsDialog,
@@ -1122,7 +1123,8 @@ class KaraokeApp(QWidget):
         return "Select a Song" if self.credits.has_credit() else "Enter Voucher"
 
     def coin_mode_enabled(self) -> bool:
-        return bool(self.settings.get('coin_mode_enabled', True))
+        # Free Mode is the shipped default: vouchers are opt-in.
+        return bool(self.settings.get('coin_mode_enabled', False))
 
     def _fkeys_locked(self) -> bool:
         """Coin Mode with no credits and no song playing: F1-F12 are
@@ -1905,7 +1907,7 @@ class KaraokeApp(QWidget):
             'multiplex_mode': 'STEREO', 'show_mini_timer': False, 'always_on_top': False,
             'show_smart_link': True, 'enable_remote_server': False, 'chorus_mode': False,
             'chorus_mp3_level': 10, 'show_new_songs_screen': False, 'user_content_path': '',
-            'coin_mode_enabled': True,
+            'coin_mode_enabled': False,
         }
         data, path = settings_store.read_settings()
         self._settings_file = path
@@ -3167,7 +3169,7 @@ class KaraokeApp(QWidget):
 
         self.painter.bg_type = self.settings.get('bg_type', 'Solid Color')
         if self.painter.bg_type in ("Background Video (Mixed)",
-                                    "Background Video (By Folders)") and not HAVE_VLC:
+                                    "Background Video (By Folders)") and not video_available():
             self.painter.bg_type = "Solid Color"
         if self.painter.bg_type == "Camera" and not HAVE_CV2:
             self.painter.bg_type = "Solid Color"
@@ -4837,7 +4839,7 @@ class KaraokeApp(QWidget):
 
         if song['type'] == 'user_mtv':
             self.painter.set_show_metadata(False)
-            self.video_thread = VideoWorker(file_path, loop=False, max_height=0,
+            self.video_thread = create_video_worker(file_path, loop=False, max_height=0,
                                             mute=False, audio_channel=channel_val,
                                             volume=self.current_master_vol)
             self.video_thread.frame_ready.connect(self.on_video_frame_ready)
@@ -6627,7 +6629,7 @@ class KaraokeApp(QWidget):
         self.painter.current_video_frame = None
 
         if (self.painter.bg_type in ("Background Video (Mixed)",
-                                     "Background Video (By Folders)")) and HAVE_VLC:
+                                     "Background Video (By Folders)")) and video_available():
             if self.painter.bg_type == "Background Video (By Folders)":
                 folder_list = getattr(self.painter, 'bg_video_folders',
                                       []) or []
@@ -6702,7 +6704,7 @@ class KaraokeApp(QWidget):
                 # on_bg_video_finished() can advance to the next one.
                 _has_multiple = len(self.painter.bg_video_paths) > 1
                 _vlc_loop = False if _has_multiple else bool(self.bg_video_loop)
-                self.video_thread = VideoWorker(path, loop=_vlc_loop,
+                self.video_thread = create_video_worker(path, loop=_vlc_loop,
                                                 max_height=max_height)
                 self.video_thread.frame_ready.connect(self.on_video_frame_ready)
                 self.video_thread.finished.connect(self.on_bg_video_finished)
@@ -6710,15 +6712,15 @@ class KaraokeApp(QWidget):
                 self.video_thread.start()
         else:
             if self.painter.bg_type in ("Background Video (Mixed)",
-                                        "Background Video (By Folders)") and not HAVE_VLC:
+                                        "Background Video (By Folders)") and not video_available():
                 try:
                     if show_overlay: self.painter.trigger_overlay("BGV",
-                                                                  "VLC not available",
+                                                                  "No video decoder",
                                                                   0, 0)
                 except:
                     pass
                 self.log_to_status(
-                    "Background video disabled: VLC not available.")
+                    "Background video disabled: no video decoder available.")
             elif self.painter.bg_type == "Background Image" and self.painter.bg_slideshow \
                     and not getattr(self, '_voucher_bgv_hold', False):
                 self.painter.bg_timer.start(
@@ -6818,7 +6820,7 @@ class KaraokeApp(QWidget):
         res_key = self.settings.get('video_resolution', '720p')
         max_height = RESOLUTION_PRESETS.get(res_key, 720)
 
-        self.mtv_bgv_thread = VideoWorker(
+        self.mtv_bgv_thread = create_video_worker(
             path,
             loop=False,
             max_height=max_height,
@@ -7097,7 +7099,7 @@ class KaraokeApp(QWidget):
             # Same logic: single clip -> let VLC loop natively; multiple -> advance manually
             _has_multiple = len(paths) > 1
             _vlc_loop = False if _has_multiple else bool(self.bg_video_loop)
-            self.video_thread = VideoWorker(next_path, loop=_vlc_loop,
+            self.video_thread = create_video_worker(next_path, loop=_vlc_loop,
                                             max_height=max_h)
             self.video_thread.frame_ready.connect(self.on_video_frame_ready)
             self.video_thread.finished.connect(self.on_bg_video_finished)
@@ -8526,6 +8528,16 @@ def _main_inner():
     app.setWindowIcon(QIcon(":/icons/kara.ico"))
 
     win = KaraokeApp()
+    # Report which media backends are live (VLC may be missing/broken; video
+    # can still work through the OpenCV fallback, silently).
+    try:
+        from megaoke.media import capabilities
+
+        message = "Media: " + capabilities.describe()
+        win.log_to_status(message)
+        print(f"[Media] {message}")
+    except Exception:
+        pass
     splash.update_progress(30, "UI Loaded.")
     log_init("KaraokeApp window created.")
     time.sleep(0.1)

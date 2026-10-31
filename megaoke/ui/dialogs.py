@@ -4597,7 +4597,7 @@ class SettingsDialog(QDialog):
         startup_form.addRow(self.always_on_top_check)
 
         self.coin_mode_check = QCheckBox("Coin Mode (vouchers required — uncheck for Free Mode)")
-        self.coin_mode_check.setChecked(bool(self.current_settings.get('coin_mode_enabled', True)))
+        self.coin_mode_check.setChecked(bool(self.current_settings.get('coin_mode_enabled', False)))
         self.coin_mode_check.setToolTip(
             "ON: songs cost credits. Customers type a \u20b15/\u20b110/\u20b115 voucher code (Ctrl+V).\n"
             "OFF (Free Mode): no vouchers, no credit counter, unlimited songs.\n"
@@ -6466,9 +6466,10 @@ class SettingsDialog(QDialog):
         self.bg_type_combo.addItems(["Solid Color", "Background Image", "Background Video (Mixed)", "Background Video (By Folders)", "Camera"])
         self.bg_type_combo.setCurrentText(self.current_settings.get('bg_type', 'Solid Color'))
 
-        # Updated: Use HAVE_VLC instead of HAVE_CV2
-        if not HAVE_VLC:
-               # Disable both video-related options when VLC is not available
+        # Video options need *some* decoder: VLC, or the OpenCV fallback.
+        from megaoke.media.capabilities import video_available
+
+        if not video_available():
                self.bg_type_combo.model().item(2).setEnabled(False)
                self.bg_type_combo.model().item(3).setEnabled(False)
         if not _HAVE_CV2_DIALOGS:
@@ -9534,7 +9535,7 @@ class SettingsDialog(QDialog):
             'score_trophy_align': 'Bottom of Score',
             'video_resolution': '720p', 'overlay_scale_percent': 100, 'overlay_ui_style': 'Default',
             'multiplex_mode': 'STEREO', 'always_on_top': False,
-            'coin_mode_enabled': True,
+            'coin_mode_enabled': False,
             'show_top_icons': True,
             'enable_remote_server': False, 'remote_port': 8080, 'music_box_enabled': False,
             'music_box_interval': 5,

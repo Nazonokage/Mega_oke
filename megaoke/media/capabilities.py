@@ -1,0 +1,60 @@
+"""Which media backends are actually usable on this machine.
+
+``HAVE_VLC`` only tells us the Python binding imported. A VLC install without
+its ``plugins`` folder makes ``libvlc_new`` fail, so the real question is
+"can libvlc create an instance?" — that is what this module answers, and it
+also reports the OpenCV fallback for video.
+"""
+import sys
+
+
+def _cv2_available() -> bool:
+    try:
+        import cv2  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+def vlc_usable() -> bool:
+    from megaoke.media import vlc_runtime
+
+    return vlc_runtime.is_usable()
+
+
+def video_backend() -> str:
+    """'vlc', 'opencv' or 'none' — which decoder video playback will use."""
+    if vlc_usable():
+        return "vlc"
+    if _cv2_available():
+        return "opencv"
+    return "none"
+
+
+def video_available() -> bool:
+    return video_backend() != "none"
+
+
+def video_has_audio() -> bool:
+    """Only the VLC backend can play a video's own audio track."""
+    return video_backend() == "vlc"
+
+
+def audio_available() -> bool:
+    """MP3/intro playback still goes through libvlc."""
+    return vlc_usable()
+
+
+def describe() -> str:
+    """One line for the status bar / diagnostics."""
+    backend = video_backend()
+    parts = []
+    if backend == "vlc":
+        parts.append("video: VLC")
+    elif backend == "opencv":
+        parts.append("video: OpenCV (silent)")
+    else:
+        parts.append("video: unavailable")
+    parts.append("MP3: VLC" if audio_available() else "MP3: unavailable")
+    return " | ".join(parts)

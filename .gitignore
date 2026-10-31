@@ -27,9 +27,7 @@ megaoke_settings.json
 *.sf2
 *.sf3
 vlc/
-assets/BGV/
-assets/mtv/
-assets/index/
+assets/
 
 # OS
 Thumbs.db

@@ -46,11 +46,29 @@ class TestVlcRuntime(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertTrue(os.path.isdir(first))
 
-    def test_prepare_sets_plugin_path(self):
+    def test_never_points_the_plugin_path_at_a_missing_folder(self):
+        """A bogus VLC_PLUGIN_PATH makes libvlc_new() return NULL (no video/MP3)."""
+        from megaoke.core.paths import app_root
         from megaoke.media import vlc_runtime
 
+        bundled = os.path.isfile(os.path.join(app_root(), "vlc", vlc_runtime._LIB_NAME))
+        os.environ.pop("VLC_PLUGIN_PATH", None)
         base = vlc_runtime.prepare(force=True)
-        self.assertEqual(os.environ.get("VLC_PLUGIN_PATH"), os.path.join(base, "plugins"))
+
+        if bundled:
+            self.assertEqual(os.environ.get("VLC_PLUGIN_PATH"),
+                             os.path.join(base, "plugins"))
+        else:
+            self.assertIsNone(
+                os.environ.get("VLC_PLUGIN_PATH"),
+                "a system VLC install must not be given a non-existent plugin path")
+
+    def test_is_usable_is_boolean_and_cached(self):
+        from megaoke.media import vlc_runtime
+
+        first = vlc_runtime.is_usable()
+        self.assertIsInstance(first, bool)
+        self.assertEqual(first, vlc_runtime.is_usable())
 
 
 class TestAudioContract(unittest.TestCase):
@@ -63,13 +81,15 @@ class TestAudioContract(unittest.TestCase):
         missing = [name for name in members if not hasattr(MP3Player, name)]
         self.assertEqual(missing, [], f"MP3Player is missing: {missing}")
 
-    def test_video_worker_implements_every_video_source_member(self):
-        from megaoke.app import VideoWorker
+    def test_both_video_backends_implement_the_contract(self):
         from megaoke.media.ports import VideoSource
+        from megaoke.media.video import VideoWorker
+        from megaoke.media.video_cv import CvVideoWorker
 
         members = [name for name in dir(VideoSource) if not name.startswith("_")]
-        missing = [name for name in members if not hasattr(VideoWorker, name)]
-        self.assertEqual(missing, [], f"VideoWorker is missing: {missing}")
+        for backend in (VideoWorker, CvVideoWorker):
+            missing = [name for name in members if not hasattr(backend, name)]
+            self.assertEqual(missing, [], f"{backend.__name__} is missing: {missing}")
 
 
 class TestMidiDeviceFailover(unittest.TestCase):

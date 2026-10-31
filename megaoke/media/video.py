@@ -1,7 +1,8 @@
-"""Video frame source: VLC -> QImage frames.
+"""Video frame sources: VLC -> QImage frames, with an OpenCV fallback.
 
 Kept in megaoke.media so the VLC binding stays inside one package; the rest of
-the app only sees the VideoSource contract (megaoke.media.ports).
+the app only asks ``create_video_worker()`` for a worker and receives whatever
+backend is actually usable on the machine (see megaoke.media.capabilities).
 """
 import ctypes
 import time
@@ -15,6 +16,30 @@ try:
     import vlc
 except ImportError:  # environment without python-vlc
     vlc = None
+
+
+def create_video_worker(video_path, loop=True, max_height=0, mute=True,
+                        audio_channel=1, volume=100):
+    """Return the best available video worker.
+
+    VLC when libvlc can really start (it can also play the video's audio), else
+    OpenCV, which decodes the same files without any external install but is
+    silent. Both implement the same interface, so callers do not care.
+    """
+    from megaoke.media import capabilities
+
+    if capabilities.video_backend() == "vlc":
+        return VideoWorker(video_path, loop=loop, max_height=max_height,
+                           mute=mute, audio_channel=audio_channel,
+                           volume=volume)
+
+    from megaoke.media.video_cv import CvVideoWorker
+
+    if not mute:
+        print("[Video] OpenCV backend cannot play audio; video will be silent.")
+    return CvVideoWorker(video_path, loop=loop, max_height=max_height,
+                         mute=mute, audio_channel=audio_channel,
+                         volume=volume)
 
 
 class VideoWorker(QThread):
@@ -60,7 +85,9 @@ class VideoWorker(QThread):
         self.buffer_ptr = None
 
     def run(self):
-        if not HAVE_VLC: return
+        if not HAVE_VLC or vlc is None:
+            print("[Video] VLC backend unavailable; no frames produced.")
+            return
         self.setPriority(QThread.NormalPriority)
 
         try:

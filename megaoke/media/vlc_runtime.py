@@ -23,6 +23,35 @@ _LIB_NAME = "libvlc.dll" if sys.platform == "win32" else "libvlc.so"
 _BASE_ENV = "MEGAOKE_VLC_BASE"
 
 _prepared = False
+_usable = None
+
+
+def is_usable() -> bool:
+    """True when libvlc can actually create an instance.
+
+    ``import vlc`` succeeding only means the *binding* loaded. A VLC install
+    without its ``plugins`` folder (or a stale portable copy) makes
+    ``libvlc_new`` return NULL, and then every video/MP3 fails silently. This
+    check makes that condition detectable at startup.
+    """
+    global _usable
+    if _usable is None:
+        prepare()
+        try:
+            import vlc
+
+            instance = vlc.Instance("--quiet")
+            if instance is None:
+                _usable = False
+                print("[VLC] libvlc cannot start: VLC's 'plugins' folder is missing or "
+                      "incomplete. Video and MP3 playback are unavailable - reinstall "
+                      "VLC, or put a complete 'vlc' folder next to the app.")
+            else:
+                _usable = True
+                instance.release()
+        except Exception:
+            _usable = False
+    return bool(_usable)
 
 
 def _find_base() -> tuple[str, bool]:
@@ -61,6 +90,19 @@ def prepare(force: bool = False) -> str:
         return os.environ.get(_BASE_ENV, "")
 
     base, bundled = _find_base()
+
+    if not bundled:
+        # System VLC: leave the environment completely alone. python-vlc finds
+        # libvlc through the registry/PATH, and pointing VLC_PLUGIN_PATH at a
+        # folder that does not exist makes libvlc_new() return NULL - i.e. no
+        # video and no MP3 at all. (That is what broke this machine.)
+        _prepared = True
+        os.environ.pop("VLC_PLUGIN_PATH", None)
+        os.environ.pop("PYTHON_VLC_LIB_PATH", None)
+        os.environ[_BASE_ENV] = base
+        print(f"[VLC] No bundled VLC folder; using the system VLC install ({base})")
+        return base
+
     plugin_dir = os.path.join(base, "plugins")
     zip_path = os.path.join(base, "plugins.zip")
 
@@ -75,13 +117,11 @@ def prepare(force: bool = False) -> str:
     libvlc = os.path.join(base, _LIB_NAME)
     if os.path.isfile(libvlc):
         os.environ["PYTHON_VLC_LIB_PATH"] = libvlc
-    os.environ["VLC_PLUGIN_PATH"] = plugin_dir
+    if os.path.isdir(plugin_dir):
+        os.environ["VLC_PLUGIN_PATH"] = plugin_dir
     _prepend_path(base)
 
     _prepared = True
     os.environ[_BASE_ENV] = base
-    if bundled:
-        print(f"[VLC] Using bundled VLC from {base}")
-    else:
-        print(f"[VLC] No bundled VLC folder, using {base}")
+    print(f"[VLC] Using bundled VLC from {base}")
     return base
