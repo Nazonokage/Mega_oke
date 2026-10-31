@@ -13,6 +13,7 @@ import mido
 from megaoke.ui import scoring as _scoring_module
 from megaoke.karaoke.chord_detector import ChordDetector
 from megaoke.core import credits
+from megaoke.core import settings_store
 from megaoke.core.console import safe_print
 
 if sys.platform == 'win32':
@@ -753,6 +754,8 @@ class KaraokeApp(QWidget):
         self.input_clear_timer.timeout.connect(self.clear_pending_input)
 
         # Ranking
+        self._settings_file = ""            # set by load_config()
+        self._settings_fallback_logged = False
         self.settings = self.load_config()
         self.rankings = []
         self.load_rankings()
@@ -1718,7 +1721,48 @@ class KaraokeApp(QWidget):
         return self.settings.get('chorus_mode', False) and self.mp3_player is not None
 
     def config_path(self) -> str:
-        return os.path.join(os.path.expanduser("~"), "megaoke.json")
+        """Where settings were last read from / written to."""
+        if self._settings_file:
+            return self._settings_file
+        return settings_store.candidate_paths()[0]
+
+    def _bgv_search_roots(self) -> list:
+        """Folders to look in when a saved background-video folder has moved."""
+        roots = []
+        idx_folder = self.settings.get('idx_folder_path', '')
+        if idx_folder:
+            parent = os.path.dirname(os.path.normpath(idx_folder))
+            roots.extend([parent, os.path.dirname(parent)])
+        from megaoke.core.paths import app_root
+
+        roots.append(app_root())
+        return [root for root in roots if root]
+
+    def _repair_bgv_folders(self):
+        """Re-point background-video folders the operator has moved.
+
+        A stale list reads as "the MV won't load": every entry is a path that no
+        longer exists, so the BGV playlist comes out empty.
+        """
+        from megaoke.media.bgv_folders import repair
+
+        folders = self.settings.get('background_video_folders') or []
+        if not folders:
+            return
+
+        repaired, changed, unresolved = repair(folders, self._bgv_search_roots())
+        if not changed and not unresolved:
+            return
+
+        self.settings['background_video_folders'] = repaired
+        if changed:
+            detail = ", ".join(
+                f"{os.path.basename(old)} -> {new}" for old, new in changed.items())
+            self.log_to_status(f"Background video folders moved: {detail}")
+            self.save_config()
+        if unresolved:
+            names = ", ".join(os.path.basename(path) for path in unresolved)
+            self.log_to_status(f"Background video folders not found: {names}")
 
     def load_config(self) -> dict:
         defaults = {
@@ -1863,16 +1907,12 @@ class KaraokeApp(QWidget):
             'chorus_mp3_level': 10, 'show_new_songs_screen': False, 'user_content_path': '',
             'coin_mode_enabled': True,
         }
-        path = self.config_path()
-        try:
-            if os.path.exists(path):
-                with open(path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                merged = defaults.copy()
-                merged.update(data)
-                return merged
-        except Exception:
-            pass
+        data, path = settings_store.read_settings()
+        self._settings_file = path
+        if data:
+            merged = defaults.copy()
+            merged.update(data)
+            return merged
         return defaults
 
     def save_config(self):
@@ -1889,11 +1929,25 @@ class KaraokeApp(QWidget):
             return v.name() if isinstance(v, QColor) else v
 
         for k in list(cfg.keys()): cfg[k] = to_hex(cfg[k])
-        try:
-            with open(self.config_path(), 'w', encoding='utf-8') as f:
-                json.dump(cfg, f, indent=2)
-        except Exception:
-            pass
+
+        saved_path, error = settings_store.write_settings(cfg)
+        if saved_path is None:
+            # Never fail silently: a read-only profile used to swallow the error,
+            # so a picked database folder looked like it had not been remembered.
+            safe_print(f"[Settings] could not save settings: {error}")
+            self.log_to_status(
+                "WARNING: settings could not be saved (profile folder is read-only).")
+            return False
+
+        self._settings_file = saved_path
+        primary = settings_store.candidate_paths()[0]
+        if os.path.normcase(saved_path) != os.path.normcase(primary) \
+                and not self._settings_fallback_logged:
+            self._settings_fallback_logged = True
+            safe_print(f"[Settings] profile is read-only; saving to {saved_path}")
+            self.log_to_status(
+                f"Settings are being saved to {saved_path} (profile folder is read-only).")
+        return True
 
     def on_video_finished(self):
         """Handle end of MTV playback with scoring check."""
@@ -2929,6 +2983,11 @@ class KaraokeApp(QWidget):
                                      args=(new_midi_device,), daemon=True).start()
 
     def apply_settings(self):
+        # Saved background-video folders can point at a path the operator has
+        # since moved (C: -> E:, or into the karaoke data folder). Re-point what
+        # we can before anything builds the BGV playlist from them.
+        self._repair_bgv_folders()
+
         # Re-derive key bindings every time settings are applied, so a
         # rebind made in the Key Shortcuts dialog takes effect immediately
         # — no restart required.

@@ -132,11 +132,17 @@ your real settings, logs or credits.
 | Path | Content |
 |---|---|
 | `<repo or exe>\assets\` | icons, fonts, sounds, sf2, index, BGV, mtv (read-only) |
-| `~\megaoke.json` | user settings (~211 keys) |
+| `~\megaoke.json` | user settings (~211 keys). **If the profile is read-only**, settings are read from / written to `%LOCALAPPDATA%\MegaOke\settings.json` instead — the app says so in the status bar |
 | `~\bassmidi_config.json` | soundfont / BASS audio config |
 | `~\megaoke_credits.json` | voucher tickets and balance |
 | `~\Documents\MegaOke\megaoke_log.txt` | log + crash dumps |
-| `<idx_folder_path>` (default `C:/songfilepack`) | song database + `mtvbgv/` |
+| `<idx_folder_path>` | song database (`megidx.idx` + `megmid`) and `mtvbgv/` |
+
+Saved **background-video folders** are repaired at startup: if a folder like
+`E:\Classic` no longer exists, the app looks for a directory with the same name
+next to the song database (e.g. `E:\Documents\karaoke_data\Classic`), re-points
+it, saves, and reports the change. Folders it cannot match are dropped and
+named in the status bar instead of failing silently.
 
 Known carry-over: some settings defaults still hold absolute
 `C:/Program Files/Megaoke/...` paths. See `PACKAGING_PLAN.md` §P2.
