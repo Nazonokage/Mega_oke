@@ -16,6 +16,7 @@ payload/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.tools/
 *.log
 
 # Large / external payloads that must never be committed

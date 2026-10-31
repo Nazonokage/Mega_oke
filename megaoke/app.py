@@ -8327,36 +8327,9 @@ class KaraokeApp(QWidget):
         }
         self.remote_thread.worker.broadcast_state(state)
 
-    def _get_current_tick(self, current_ms):
-        """Accurately calculates the current MIDI tick, fixing the 0-tick bug for MP3/MTV playback."""
-        if self.player_thread and getattr(self.player_thread, 'current_tick', 0) > 0:
-            return self.player_thread.current_tick
-        if not hasattr(self, 'tempo_map') or not self.tempo_map:
-            return int(current_ms * (480.0 / 500.0))
-        rate = 1.0 + (self.current_tempo_idx * 0.05)
-        if rate <= 0.05: rate = 0.05
-        tpq = self.parsed.get('ticks_per_beat', 480) if hasattr(self, 'parsed') and self.parsed else 480
-        c_tick = 0
-        c_time = 0.0
-        c_bpm = 120.0
-        for tm in getattr(self, 'tempo_map', []):
-            tm_tick = tm.get('tick', 0) if isinstance(tm, dict) else tm[0]
-            tm_bpm = tm.get('bpm', tm.get('tempo', 120)) if isinstance(tm, dict) else tm[1]
-            ticks_in_seg = tm_tick - c_tick
-            seg_ms = ticks_in_seg * (60000.0 / (c_bpm * tpq * rate))
-            if c_time + seg_ms > current_ms:
-                break
-            c_time += seg_ms
-            c_tick = tm_tick
-            c_bpm = tm_bpm
-        rem_ms = current_ms - c_time
-        if rem_ms > 0:
-            c_tick += rem_ms * ((c_bpm * tpq * rate) / 60000.0)
-        return int(c_tick)
-
-        # ------------------------------------------------------------------
-        # REMOTE DEDICATED SYNC & HELPERS (Zero-Spam Architecture)
-        # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # REMOTE DEDICATED SYNC & HELPERS (Zero-Spam Architecture)
+    # ------------------------------------------------------------------
 
     def _send_binary_to_remote(self, payload_bytes):
         """Safely bypasses JSON encoders to send raw 16-bit binary data to the remote."""

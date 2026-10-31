@@ -940,6 +940,17 @@ class MP3Player(QObject):
             return QMediaPlayer.BufferedMedia
         return QMediaPlayer.NoMedia
 
+    def is_playing(self) -> bool:
+        """True while media is actually playing.
+
+        KaraokeApp._is_song_playing() has always called this; it was missing
+        here and raised AttributeError whenever an MP3 was loaded.
+        """
+        try:
+            return self.player.get_state() == vlc.State.Playing
+        except Exception:
+            return False
+
     @property
     def media_player(self):
         return self

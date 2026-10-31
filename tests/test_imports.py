@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MODULES = [
     "megaoke",
+    "megaoke.__main__",
     "megaoke.app",
     "megaoke.core.anti_emulator",
     "megaoke.core.config",
@@ -79,14 +80,16 @@ class TestLayout(unittest.TestCase):
 
         self.assertRegex(megaoke.__version__, r"^\d+\.\d+\.\d+$")
 
-    def test_core_does_not_import_qt_widgets_at_module_level(self):
-        """core/ must stay UI-free so it can be tested without a display."""
+    def test_core_config_is_qt_free(self):
+        """core/ must stay UI-free so db/media can be tested without a display."""
         path = os.path.join(ROOT, "megaoke", "core", "config.py")
         with open(path, "r", encoding="utf-8") as fh:
-            source = fh.read()
-        # config.py is the historical Qt re-export hub; this test documents the
-        # known exception until the wildcard-import cleanup lands.
-        self.assertIn("from PyQt5", source)
+            lines = fh.readlines()
+        qt_imports = [
+            line.strip() for line in lines
+            if line.strip().startswith(("import PyQt5", "from PyQt5"))
+        ]
+        self.assertEqual(qt_imports, [], "core/config.py must not import Qt")
 
 
 class TestImportHygiene(unittest.TestCase):

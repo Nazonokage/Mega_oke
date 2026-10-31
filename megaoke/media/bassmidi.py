@@ -1895,7 +1895,8 @@ class BassMidiSettingsDialog:
             def _init_ui(self):
                 self.setWindowTitle("Soundfont (BASSMIDI) Settings")
                 try:
-                    import resources_rc  # noqa: F401 — ensures Qt resource data is registered
+                    from megaoke.resources import resources_rc  # noqa: F401 - registers Qt resources
+                    from PyQt5.QtWidgets import QApplication
                     icon = QIcon(":/icons/bassmidi.ico")
                     if icon.isNull():
                         app_icon = QApplication.windowIcon()

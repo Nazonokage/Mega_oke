@@ -767,7 +767,7 @@ class CrashReportDialog(QDialog):
     def _setup_ui(self, exc_type, exc_value, crash_log_path=""):
         self.setWindowTitle("MegaOke — Unexpected Error")
         try:
-            import resources_rc  # noqa: F401 — ensures Qt resource data is registered
+            from megaoke.resources import resources_rc  # noqa: F401 - registers Qt resources
             icon = QIcon(":/icons/crash.ico")
             if icon.isNull():
                 icon = QIcon(":/icons/diag.ico")

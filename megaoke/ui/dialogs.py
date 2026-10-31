@@ -9333,8 +9333,6 @@ class SettingsDialog(QDialog):
 
             'midi_fadeout_enabled': self.midi_fadeout_check.isChecked(),
             'midi_transpose': transpose_val,
-            'midi_mute_states': mute_states,
-            'midi_lock_states': lock_states,
             'melody_channel': 3 if self.melody_channel_combo.currentIndex() == 1 else 0,
             # dual_midi_mode is the authoritative in-memory flag — always save it
             # directly. Reading dual_port_check.isChecked() here is unreliable because
