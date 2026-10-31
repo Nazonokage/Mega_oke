@@ -1,0 +1,99 @@
+
+============================================================
+[Logger] Session started: 2026-10-31 20:45:53
+============================================================
+[20:45:53.172] [INIT    ] License: VALID — DEV MODE, NO KEY REQUIRED
+[20:45:53.805] [BGV     ] BGV started: YENA(최예나) - '캐치 캐치' M V.mp4
+[20:45:53.806] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:45:53.810] Media: video: OpenCV (silent) | MP3: unavailable
+[20:45:53.813] [INIT    ] KaraokeApp window created.
+[20:45:53.919] Video frame received: 1280x720
+[20:45:54.128] [INIT    ] Loading IDX folder / song database...
+[20:45:54.133] Scanning folder: E:/Documents/karaoke_data/xts deluxe...
+[20:45:54.133] Loading Song Song Index: megidx.idx...
+[20:45:54.139] Attempt 1: Parsing as Flat File (from byte 0)...
+[20:45:54.167] Parsed 12100 Artist blocks.
+[20:45:54.387] Found 35157 songs.
+[20:45:54.428] Index Loaded: 35157 songs.
+[20:45:54.611] Loading MIDI pack: megmid...
+[20:45:54.613] No MP3 pack files found (MP3s might not play).
+[20:45:54.614] Generated New Songs list (50 items).
+[20:45:54.614] Scanning User Content: E:/Vids/Football vids...
+[20:45:54.621] Added 1 user files to database.
+[20:45:54.811] Ready. Enter a song code.
+[20:45:54.813] [INIT    ] Database loaded — 35158 songs.
+[20:45:54.814] [INIT    ] Starting intro sequence...
+[20:45:54.815] [INTRO   ] No intro.mid/.mp3 found in 'C:/Users/Bonsi's Friend/Documents/karaoke_data/Mega_oke_files/megaoke15/Sound' or fallback 'e:\Documents\karaoke_data\megaoke_latestVer\assets\sounds'.
+[20:46:06.879] Background Type is 'Solid Color' - set it to 'Background Video (Mixed)' or 'Background Video (By Folders)' in Settings (F9) to show the MVs.
+[20:46:06.879] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Solid Color | Score: OFF (scoring off) | Vol: 100
+[20:46:06.893] Settings are being saved to e:\Documents\karaoke_data\megaoke_latestVer\megaoke_settings.json (profile folder is read-only).
+[20:46:11.107] Background Type is 'Background Image' - set it to 'Background Video (Mixed)' or 'Background Video (By Folders)' in Settings (F9) to show the MVs.
+[20:46:11.107] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Image | Score: OFF (scoring off) | Vol: 100
+[20:46:15.942] [BGV     ] BGV started: i-dle (아이들) 'Crow' Official Music Video.mp4
+[20:46:15.942] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:46:19.999] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Camera | Score: OFF (scoring off) | Vol: 100
+[20:46:20.563] Camera open: 640×480
+[20:46:27.432] [BGV     ] BGV started: BTS (방탄소년단) '2.0' Official MV.mp4
+[20:46:27.467] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:46:28.466] [BGV     ] BGV started: Non Sweet - By Your Side (Official Music Video).mp4
+[20:46:28.466] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:46:29.477] [BGV     ] BGV started: BABYMONSTER - ‘SUPA DUPA LUV’ M V.mp4
+[20:46:29.477] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:47:07.464] [BGV     ] BGV started: 3 Drills to Improve your Dribbling.mp4
+[20:47:07.469] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:47:07.474] Scanning folder: E:/Documents/karaoke_data/xts deluxe...
+[20:47:07.479] Loading Song Song Index: megidx.idx...
+[20:47:07.480] Attempt 1: Parsing as Flat File (from byte 0)...
+[20:47:07.502] Parsed 12100 Artist blocks.
+[20:47:07.690] Found 35157 songs.
+[20:47:07.737] Index Loaded: 35157 songs.
+[20:47:07.895] Loading MIDI pack: megmid...
+[20:47:07.903] No MP3 pack files found (MP3s might not play).
+[20:47:07.908] Generated New Songs list (50 items).
+[20:47:07.913] Scanning User Content: E:/Vids/Football vids...
+[20:47:07.918] Added 1 user files to database.
+[20:47:08.071] Ready. Enter a song code.
+[20:47:08.084] Generated New Songs list (50 items).
+[20:47:08.094] Scanning User Content: E:/Vids/Football vids...
+[20:47:08.096] Added 1 user files to database.
+[20:47:16.992] [LYRIC   ] Parsed 117 lyric lines — lang=OPM
+[20:47:16.997] [TITLE   ] Now displaying: #Selfie / The Chainsmokers
+[20:47:16.997] [BGV     ] BGV started: One of my favourite Nutmeg ️ (640 X 360).mp4
+[20:47:16.997] [MIDI_DEV] Using MIDI device: 'Default' + 'Soundfont (BASSMIDI) Port 1' (dual)
+[20:47:17.682] Playing MIDI: [23131] #Selfie
+[20:47:43.236] [BGV     ] BGV started: ‼️CURVE PASS‼️- shorts - soccertraining - football - footballtraining - curvepass - majktraining ( 720 X 406 ).mp4
+[20:47:43.236] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:47:43.242] Scanning folder: E:/Documents/karaoke_data/xts deluxe...
+[20:47:43.242] Loading Song Song Index: megidx.idx...
+[20:47:43.242] Attempt 1: Parsing as Flat File (from byte 0)...
+[20:47:43.270] Parsed 12100 Artist blocks.
+[20:47:43.447] Found 35157 songs.
+[20:47:43.495] Index Loaded: 35157 songs.
+[20:47:43.641] Loading MIDI pack: megmid...
+[20:47:43.642] No MP3 pack files found (MP3s might not play).
+[20:47:43.652] Generated New Songs list (50 items).
+[20:47:43.657] Scanning User Content: E:/Vids/MV...
+[20:47:43.663] Added 0 user files to database.
+[20:47:43.816] Ready. Enter a song code.
+[20:47:43.828] Generated New Songs list (50 items).
+[20:47:43.835] Scanning User Content: E:/Vids/MV...
+[20:47:43.838] Added 0 user files to database.
+[20:47:58.977] [INTERLUDE] Interlude started — gap before line 45, next lyrics in 12305ms
+[20:48:13.987] [INTERLUDE] Interlude started — gap before line 47, next lyrics in 13457ms
+[20:48:22.043] [BGV     ] BGV started: 【LIVE映像】愛して愛して愛して PEACOCK THEATER  Los Angeles, CA 2024.3.29【Ado】.mp4
+[20:48:22.043] [SETTINGS] Settings applied — MIDI: Default | Font: MS Shell Dlg 2 55px | BGType: Background Video (By Folders) | Score: OFF (scoring off) | Vol: 100
+[20:48:22.047] Scanning folder: E:/Documents/karaoke_data/xts deluxe...
+[20:48:22.047] Loading Song Song Index: megidx.idx...
+[20:48:22.053] Attempt 1: Parsing as Flat File (from byte 0)...
+[20:48:22.107] Parsed 12100 Artist blocks.
+[20:48:22.303] Found 35157 songs.
+[20:48:22.357] Index Loaded: 35157 songs.
+[20:48:22.517] Loading MIDI pack: megmid...
+[20:48:22.524] No MP3 pack files found (MP3s might not play).
+[20:48:22.531] Generated New Songs list (50 items).
+[20:48:22.536] Scanning User Content: E:/Vids/MV...
+[20:48:22.536] Added 0 user files to database.
+[20:48:22.702] Ready. Enter a song code.
+[20:48:22.714] Generated New Songs list (50 items).
+[20:48:22.724] Scanning User Content: E:/Vids/MV...
+[20:48:22.728] Added 0 user files to database.

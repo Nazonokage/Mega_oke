@@ -585,12 +585,12 @@ class KaraokeApp(QWidget):
         {"id": "key_cancel", "label": "Cancel Selected Reservation", "default": "C"},
         {"id": "key_left", "label": "Navigate Queue Left", "default": "Left"},
         {"id": "key_right", "label": "Navigate Queue Right", "default": "Right"},
-        {"id": "key_open_menu", "label": "Open Song Search", "default": "F1"},
+        {"id": "key_open_menu", "label": "Open Song Search", "default": "Ctrl+F"},
         {"id": "key_add_midi", "label": "Add MIDI Database", "default": "F10"},
         {"id": "key_song_menu", "label": "Open Song List (Legacy/Windowed)", "default": "F12"},
         {"id": "key_bgv_cycle", "label": "Background Video Change", "default": "F7"},
         {"id": "key_smart_link", "label": "Toggle Smart Link / Remote Server", "default": "Ctrl+I"},
-        {"id": "key_mute", "label": "Mute / Unmute Audio Volume", "default": "Del"},
+        {"id": "key_mute", "label": "Mute / Unmute Audio Volume", "default": "M"},
         {"id": "key_first_res", "label": "1st Reservation (Priority)", "default": "Tab"},
         {"id": "key_fullscreen", "label": "Toggle Fullscreen", "default": "F11"},
     ]
@@ -2975,6 +2975,15 @@ class KaraokeApp(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Diagnostics",
                                 f"Could not open Diagnostics dialog:\n{e}")
+
+    def show_shortcut_guide(self):
+        """F1 — in-app keyboard shortcut reference (built from live bindings)."""
+        from megaoke.ui.help_dialog import ShortcutGuideDialog
+
+        dialog = ShortcutGuideDialog.show_guide(self, self.KEY_BINDING_ACTIONS,
+                                                self.key_bindings)
+        self._help_dialog = dialog  # keep a reference alive
+        return dialog
 
     def on_open_settings(self):
         old_midi_device = self.settings.get('midi_device', 'Default')
@@ -5746,10 +5755,15 @@ class KaraokeApp(QWidget):
             self._interrupt_music_box()
             # Fall through — still process the key normally below.
 
-        # ── Projector Mode: F1 (Open Song Search) is disabled — the Remote
-        # Control window has its own song search panel. ──
-        if self.is_projector_mode and (
-                key == Qt.Key_F1 or self.event_matches_key_binding(event, "key_open_menu")):
+        # ── Projector Mode: the Remote Control window has its own search, so
+        # the search shortcut is ignored here. F1 (help) still works. ──
+        if self.is_projector_mode and self.event_matches_key_binding(event, "key_open_menu"):
+            return
+
+        # F1 = shortcut guide, available even in coin mode (it exposes nothing
+        # an operator would not want a customer to see).
+        if key == Qt.Key_F1:
+            self.show_shortcut_guide()
             return
 
         # ── Coin Mode: function keys are dead until a voucher is accepted ──
@@ -5786,8 +5800,13 @@ class KaraokeApp(QWidget):
             self.on_open_song_menu()
             return
 
-        if key == Qt.Key_F1:
-            self.toggle_search()
+        # Esc = Settings (operator request). Search, voucher entry and the setup
+        # screen consume Esc earlier, so it still means "cancel" there.
+        if key == Qt.Key_Escape and not (self.search_active or self.voucher_entry_active):
+            if self._fkeys_locked() or self._on_voucher_screen():
+                if not self._ask_setup_password():
+                    return
+            self.on_open_settings()
             return
 
         # Ctrl+F2 = quick Coin Mode / Free Mode switch (also in Setup).
@@ -5831,6 +5850,12 @@ class KaraokeApp(QWidget):
 
         if self.voucher_entry_active:
             self.handle_voucher_input(key, text)
+            return
+
+        # Space = play / pause (universal for media players). Search and voucher
+        # entry consume Space above (they use it as a typed character).
+        if key == Qt.Key_Space:
+            self.on_play_pause()
             return
 
         # Coin/credit system: while locked out (0 credits) and idle, typing

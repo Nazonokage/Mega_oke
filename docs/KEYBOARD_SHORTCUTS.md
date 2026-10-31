@@ -1,132 +1,116 @@
 # MegaOke — Keyboard Shortcuts
 
-Two kinds: **rebindable** actions (stored in your settings, editable in
-**Settings (F9) → Key Shortcuts**) and **fixed** shortcuts that the operator
-cannot change.
+**F1 shows this guide inside the app** (generated from your live bindings).
 
-Default keys are shown. Anything marked *rebindable* can be changed per machine;
-the rest are hard-coded in `megaoke/app.py` (`keyPressEvent`).
+Two kinds of keys: **rebindable** (stored in your settings, edited in
+**Settings → Key Shortcuts**) and **fixed** (handled directly by the app).
+Defaults below.
 
 ---
 
-## 1. Rebindable actions
-
-Defaults, as shipped (`KEY_BINDING_ACTIONS` in `megaoke/app.py`):
+## 1. Everyday keys (rebindable)
 
 | Default | Action |
 |---|---|
 | `Enter` | Play / pause / reserve the typed song |
+| `Space` | Play / pause |
 | `N` | Next song |
 | `S` | Stop |
 | `R` | Toggle playback mode (OFF → REPEAT ONE → REPEAT ALL → SHUFFLE) |
-| `I` | Transpose key up |
-| `K` | Transpose key down |
-| `=` | Volume up |
-| `-` | Volume down |
-| `]` | Tempo up |
-| `[` | Tempo down |
+| `Ctrl+F` | Open song search |
+| `M` | Mute / unmute |
+| `I` / `K` | Transpose key up / down |
+| `=` / `-` | Volume up / down |
+| `]` / `[` | Tempo up / down |
 | `F2` | Melody channel volume |
-| `Ctrl+V` | Enter voucher (coin mode) |
-| `Ctrl+T` | Next voucher ticket (Auto → #1 → #2 …) |
 | `F4` | Hide / show the top button bar |
-| `C` | Cancel the selected reservation |
-| `←` | Move the queue selection left |
-| `→` | Move the queue selection right |
-| `F1` | Open song search |
-| `F10` | Add MIDI / import songs |
-| `F12` | Open the legacy/windowed song list |
-| `F7` | Cycle background video |
-| `Ctrl+I` | Toggle Smart Link (phone remote server) |
-| `Del` | Mute / unmute |
-| `Tab` | First reservation (priority queue) |
+| `F7` | Next background video |
+| `F10` | Add / import songs |
 | `F11` | Fullscreen |
+| `F12` | Legacy (windowed) song list |
+| `Tab` | First reservation (priority queue) |
+| `C` | Cancel the selected reservation |
+| `←` / `→` | Move the queue selection |
+| `Ctrl+I` | Smart Link (phone remote) |
+| `Ctrl+V` | Enter a voucher code (coin mode) |
+| `Ctrl+T` | Next voucher ticket |
 
 ---
 
-## 2. Fixed shortcuts
-
-### Always available
+## 2. Fixed keys
 
 | Key | Action |
 |---|---|
-| `F9` | Settings |
+| `F1` | **This guide** |
+| `Esc` | **Settings** — or cancel search / voucher entry / setup screen |
+| `Space` | Play / pause |
+| `Ctrl+F` | Song search |
+| `F9` | Settings (alias of Esc) |
 | `Ctrl+F9` | Soundfont / BASS audio settings |
-| `Ctrl+Alt+F9` | Force Settings **even while the voucher screen is up** (operator escape hatch) |
+| `Ctrl+Alt+F9` | Force Settings while the coin-mode voucher screen is up |
 | `Ctrl+Alt+D` | Diagnostics (library status, logs, crash report) |
-| `F1` | Song search overlay |
-| `F3` | Multiplex (MPX): STEREO / LEFT / RIGHT / MIXED |
-| `Ctrl+F2` | Coin Mode ⇄ Free Mode |
-| `Ctrl+F4` | Mini progress bar on/off |
-| `Ctrl+B` | Cycle background mode (same as the `F7` binding) |
+| `F3` | Multiplex: stereo / left / right / mixed |
+| `Ctrl+B` | Next background mode (same as F7) |
+| `Ctrl+F2` | Coin mode ⇄ Free mode |
+| `Ctrl+F4` | Mini progress bar on / off |
 | `Ctrl+R` | Replay the current song |
-| `Ctrl+O` | Ranking screen on/off |
-| `Ctrl+P` | Projector mode (second display + remote window) |
-| `Ctrl+S` | Setup screen (neon overlay; `Esc` closes it) |
-| `F11` | Fullscreen (also rebindable above) |
-| `Esc` | Close search / cancel voucher entry / leave the setup screen |
+| `Ctrl+O` | Ranking screen |
+| `Ctrl+P` | Projector mode |
+| `Ctrl+S` | Setup screen (`Esc` closes it) |
+| `Esc` (in a dialog) | Close / cancel |
 
-### Idle screen — song code entry
+---
+
+## 3. Idle screen — song code entry
 
 | Key | Action |
 |---|---|
 | `0`–`9` | Type a song number |
-| `Enter` | Play / reserve the typed number |
+| `Enter` | Play (nothing playing) or reserve (song playing) |
 | `Backspace` | Delete a digit |
-| `C` | Cancel the current selection (rebindable) |
-
-### While a song is playing
-
-| Key | Action |
-|---|---|
-| digits | Reserve another song without stopping the current one |
-| `Enter` | Play / pause |
-| `Tab` | Insert the reserved number at the front of the queue |
-| `Del` | Mute / unmute |
+| `C` | Cancel the current selection |
 
 ---
 
-## 3. Search overlay
-
-Opened with `F1` (or the `key_open_menu` binding). Keys here are fixed:
+## 4. Search overlay (`Ctrl+F`)
 
 | Key | Action |
 |---|---|
-| type letters/digits | Filter |
+| letters / digits | Filter |
 | `F7` | Toggle input mode: numbers (`123`) ⇄ letters (`abc`) |
 | `F6` | Search by TITLE ⇄ ARTIST |
-| `F5` | Cycle the language/country filter |
-| `↑` / `↓` | Move the selection by one |
-| `PageUp` / `PageDown` | Move by ten |
-| `Enter` | Play it if nothing is playing, otherwise reserve it (search stays open) |
+| `F5` | Cycle the language / country filter |
+| `↑` / `↓` | Move one result |
+| `PageUp` / `PageDown` | Move ten results |
+| `Enter` | Play it (nothing playing) or reserve it (search stays open) |
 | `F8` | Play the selected result immediately |
-| `Backspace` | Delete the last character |
-| `Space` | Add a space to the filter |
-| `Esc` / `F1` | Close the overlay |
-| `F12` | Open the legacy song list instead |
+| `Backspace` / `Space` | Edit the filter text |
+| `Esc` / `Ctrl+F` | Close the overlay |
 
 ---
 
-## 4. Coin mode (vouchers)
+## 5. Coin mode (vouchers)
 
 | Key | Action |
 |---|---|
-| `Ctrl+V` | Enter a voucher code (rebindable) |
-| `Ctrl+T` | Cycle which ticket pays for new reservations (rebindable) |
-| `Ctrl+F2` | Toggle Coin Mode ⇄ Free Mode |
-| digits/letters, `Backspace` | On the idle screen with **0 credits**, typing starts voucher entry directly — no shortcut needed |
+| `Ctrl+V` | Enter a voucher code |
+| `Ctrl+T` | Next voucher ticket |
+| `Ctrl+F2` | Coin mode ⇄ Free mode |
+| digits / letters | With **0 credits**, typing starts voucher entry directly |
 | `Enter` | Submit the code |
 | `Esc` | Cancel entry |
 
-While the app shows **"Insert code"** (coin mode, no credits, nothing playing),
-the function keys are locked so customers cannot open Settings. The operator
-escapes are `Ctrl+Alt+F9` (Settings) and the password prompt on `F9`
-(default password `0000`, see Settings).
+While the app shows **"Insert code"** (coin mode, no credits, nothing playing)
+the function keys are locked, so customers cannot open Settings. The operator
+escapes are `Ctrl+Alt+F9`, or `F9`/`Esc` followed by the setup password
+(default `0000`, change it in Settings).
 
 ---
 
-## 5. Files
+## 6. Files
 
-- Shortcut code: `megaoke/app.py` → `KEY_BINDING_ACTIONS` (rebindable list) and
-  `keyPressEvent` (fixed map), plus `handle_search_input` for the search overlay.
+- Rebindable list + key handling: `megaoke/app.py` → `KEY_BINDING_ACTIONS`,
+  `keyPressEvent`; search keys in `handle_search_input`.
+- Guide window: `megaoke/ui/help_dialog.py` (`FIXED_SHORTCUTS`, `build_guide_html`).
 - Setup overlay keys: `megaoke/ui/setup_screen.py` → `handle_key`.
 - Rebind UI: `megaoke/ui/dialogs.py` → Key Shortcuts dialog.
