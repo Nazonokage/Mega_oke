@@ -8,6 +8,8 @@ venv/
 # Build artifacts
 build/
 dist/
+dist-win/
+dist-linux/
 release/
 payload/
 *.spec.bak
@@ -33,6 +35,9 @@ megaoke_settings.json
 *.sf3
 vlc/
 assets/
+Sound/
+signal/
+Platinum 6.2026/
 
 # OS
 Thumbs.db

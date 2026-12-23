@@ -75,3 +75,54 @@ clip, then exits automatically. It writes its preview under `.pir_tmp/`.
 The verified media samples and one library do not establish support for every
 encoding. Physical Linux audio hardware, microphone scoring, and external MIDI
 devices still need their own checks; this run used WSLg audio/display.
+
+## Linux Mint / Ubuntu / Debian VM Setup & PyInstaller Build
+
+On a desktop Linux VM (such as **Linux Mint 21/22**, Ubuntu, or Debian), native
+X11/PulseAudio/PipeWire and GStreamer run directly without WSL workarounds:
+
+1. Install OS dependencies (use `libglib2.0-0` on Mint 21 / Ubuntu 22.04, or
+   `libglib2.0-0t64` on Mint 22 / Ubuntu 24.04+ / Debian 13+):
+   ```sh
+   sudo apt-get update && sudo apt-get install --no-install-recommends -y \
+     python3-venv python3-pip binutils libgl1 libegl1 libdbus-1-3 \
+     libpulse0 libpulse-mainloop-glib0 libasound2-plugins \
+     libxcb-xinerama0 libxcb-shape0 libxkbcommon-x11-0 libxcb-icccm4 \
+     libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xfixes0 libxcb-randr0 \
+     fonts-dejavu-core libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 \
+     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav \
+     gstreamer1.0-pulseaudio timgm6mb-soundfont
+   ```
+   If building with PyInstaller against system Python, also ensure the shared
+   Python library is installed (e.g. `sudo apt-get install -y libpython3.12` or
+   `libpython3.13` matching `python3 --version`).
+
+2. Set up the Python environment and run from source:
+   ```sh
+   git clone https://github.com/Nazonokage/Mega_oke.git
+   cd Mega_oke
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   .venv/bin/python -m megaoke
+   ```
+
+3. Build a standalone Linux `--onedir` bundle:
+   ```sh
+   .venv/bin/pip install pyinstaller
+   .venv/bin/python -m PyInstaller --noconfirm --clean --onedir --console \
+     --name MegaOke --exclude-module vlc --collect-submodules mido \
+     --collect-data pykakasi --collect-data pypinyin \
+     --collect-data korean_romanizer --distpath dist-linux megaoke.pyw
+   cp -r assets dist-linux/MegaOke/assets
+   ```
+   Place Linux x86-64 `libbass.so` and `libbassmidi.so` (from un4seen.com) in
+   `dist-linux/MegaOke/` for built-in MIDI synthesis.
+
+4. Running the PyInstaller bundle on Linux / WSL:
+   - If GStreamer reports `no element "identity"` when running the frozen binary,
+     point `GST_PLUGIN_SYSTEM_PATH` at your distro's GStreamer plugin directory:
+     ```sh
+     GST_PLUGIN_SYSTEM_PATH=/usr/lib/x86_64-linux-gnu/gstreamer-1.0 ./dist-linux/MegaOke/MegaOke
+     ```
+   - On **WSLg** only, also pass `QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1`
+     and `ALSA_CONFIG_PATH="$PWD/tools/wsl_alsa.conf"`.

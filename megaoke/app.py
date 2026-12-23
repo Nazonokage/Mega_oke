@@ -9,6 +9,7 @@ import json
 import ctypes
 from megaoke.core import romanizer
 import re
+import unicodedata
 import mido
 from megaoke.ui import scoring as _scoring_module
 from megaoke.karaoke.chord_detector import ChordDetector
@@ -42,13 +43,17 @@ except ImportError:
     _cv2 = None
     HAVE_CV2 = False
 
+if sys.platform == "win32":
+    os.environ.setdefault("QT_MULTIMEDIA_PREFERRED_PLUGINS", "windowsmediafoundation")
+
 from PyQt5.QtMultimedia import QMediaContent, QMediaPlayer
 import io
 from megaoke.core.config import (
-    HAVE_MIDO, HAVE_VLC, IDX_DIR, NEW_SONGS_PATH, PLF_DIR, RANKING_PATH, RESOLUTION_PRESETS,
+    APP_ROOT, HAVE_MIDO, HAVE_VLC, IDX_DIR, NEW_SONGS_PATH, PLF_DIR, RANKING_PATH, RESOLUTION_PRESETS,
     SECTOR_SIZE, SETTINGS_PATH, USER_AUDIO_EXTENSIONS, USER_MIDI_EXTENSIONS,
     USER_VIDEO_EXTENSIONS, filter_adult_bg_folders, get_default_ui_font_family,
 )
+from megaoke.core.paths import asset_path
 from megaoke.db.parsers import (
     CryptoError, LyricLine, MegDataImporter, MegidxFile, SingerName, Song, SongLanguage,
     build_lines_from_fragments, decode_midi_chunk, decrypt_mgd_payload,
@@ -59,7 +64,7 @@ from megaoke.media.capabilities import video_available
 from megaoke.media.audio import MP3Player, MidiPlayerThread, MidiSFXPlayer, SFXPlayer
 from megaoke.ui.dialogs import (
     AddSongDialog, BatchImportDialog, EditSongDialog, RemoteControlWindow, SettingsDialog,
-    SongMenuDialog,
+    SkipSongDialog, SongMenuDialog,
 )
 from megaoke.ui.painter import VanbascoPainter
 from typing import Dict, List, Optional
@@ -241,11 +246,36 @@ class CameraWorker(QThread):
         self.active = False
 
 _SEARCH_SPLIT_RE = re.compile(r"[\W_]+", re.UNICODE)
+_SEARCH_COMPACT_RE = re.compile(r"[^\w\s]+|_", re.UNICODE)
+
+def _fold_search_text(text):
+    """Uppercase and strip combining diacritics (preserving CJK/Hangul)."""
+    if not text:
+        return ""
+    nfd = unicodedata.normalize("NFD", text.upper())
+    stripped = "".join(ch for ch in nfd if unicodedata.category(ch) != "Mn")
+    return unicodedata.normalize("NFC", stripped)
 
 def _norm_search_text(text):
-    """Uppercase, replace punctuation with single spaces, strip.
+    """Uppercase, fold accents, replace punctuation with single spaces, strip.
     "Don't Stop (Live)" -> "DON T STOP LIVE"."""
-    return _SEARCH_SPLIT_RE.sub(" ", (text or "").upper()).strip()
+    return _SEARCH_SPLIT_RE.sub(" ", _fold_search_text(text)).strip()
+
+def _compact_search_text(text):
+    """Uppercase, fold accents, drop intra-word symbols without adding spaces.
+    "Don't Stop (Live)" -> "DONT STOP LIVE", "Ne-Yo" -> "NEYO"."""
+    return " ".join(_SEARCH_COMPACT_RE.sub("", _fold_search_text(text)).split())
+
+def _spaceless_word_match(padded_text, q_ns):
+    """True if q_ns matches padded_text (space-padded) starting at any word boundary
+    with spaces ignored (e.g. "childomine" in " SWEET CHILD O MINE ")."""
+    pos = padded_text.find(" ")
+    while pos != -1:
+        start = pos + 1
+        if start < len(padded_text) and padded_text[start:].replace(" ", "").startswith(q_ns):
+            return True
+        pos = padded_text.find(" ", start)
+    return False
 
 # Search worker thread for song search screen
 class SearchWorker(QThread):
@@ -255,7 +285,9 @@ class SearchWorker(QThread):
         super().__init__()
         # search_index is a precomputed list of tuples:
         # (s_code_str, title_upper, artist_upper, lang_id, code, name, artist, song_type,
-        #  title_words, artist_words, title_initials, artist_initials)
+        #  title_words, artist_words, title_initials, artist_initials,
+        #  title_compact, artist_compact, title_c_initials, artist_c_initials,
+        #  title_spaceless, artist_spaceless)
         # Built once by initialize_search_engine() so .upper() is never called
         # inside the per-keystroke hot loop.
         #
@@ -353,15 +385,18 @@ class SearchWorker(QThread):
             # (TITLE mode ranks title hits first, ARTIST mode the reverse).
             # Numeric query that prefixes the song code ranks first (code jump).
             q_norm = _norm_search_text(query)          # "LOVE  ME!" -> "LOVE ME"
+            q_comp = _compact_search_text(query)       # "DON'T" -> "DONT"
             q_sp   = " " + q_norm                      # word-boundary probe
+            q_csp  = " " + q_comp                      # symbol-stripped word-boundary probe
             q_ini  = q_norm.replace(" ", "")           # initials probe
+            q_cini = q_comp.replace(" ", "")           # compact initials / spaceless probe
             is_num = bool(query) and query.isdigit()
             title_first = (sType != "ARTIST")
             t_pen = 0 if title_first else 1
             a_pen = 1 if title_first else 0
             buckets = [[] for _ in range(9)]           # 0..7 text ranks, 8 = code contains
             b0 = buckets[0]
-            has_query = bool(q_norm)
+            has_query = bool(q_norm or q_comp)
 
             for i, row in enumerate(current_index):
                 if (i & 511) == 0 and (self.abort or self.pending_request):
@@ -391,17 +426,27 @@ class SearchWorker(QThread):
 
                 if has_query and rank > 1:
                     t_w, a_w, t_i, a_i = row[8], row[9], row[10], row[11]
+                    t_c, a_c, t_ci, a_ci = row[12], row[13], row[14], row[15]
+                    t_ns, a_ns = row[16], row[17]
                     # --- title ---
-                    if t_w.startswith(q_sp):   r = 0 + t_pen
-                    elif q_sp in t_w:          r = 2 + t_pen
-                    elif t_i.startswith(q_ini): r = 4 + t_pen
-                    else:                      r = 99
+                    if (q_norm and t_w.startswith(q_sp)) or (q_comp and t_c.startswith(q_csp)) or (q_cini and t_ns.startswith(q_cini)):
+                        r = 0 + t_pen
+                    elif (q_norm and q_sp in t_w) or (q_comp and q_csp in t_c) or (q_cini and q_cini in t_ns and _spaceless_word_match(t_c, q_cini)):
+                        r = 2 + t_pen
+                    elif (q_ini and t_i.startswith(q_ini)) or (q_cini and t_ci.startswith(q_cini)):
+                        r = 4 + t_pen
+                    else:
+                        r = 99
                     if r < rank: rank = r
                     # --- artist ---
-                    if a_w.startswith(q_sp):   r = 0 + a_pen
-                    elif q_sp in a_w:          r = 2 + a_pen
-                    elif a_i.startswith(q_ini): r = 4 + a_pen
-                    else:                      r = 99
+                    if (q_norm and a_w.startswith(q_sp)) or (q_comp and a_c.startswith(q_csp)) or (q_cini and a_ns.startswith(q_cini)):
+                        r = 0 + a_pen
+                    elif (q_norm and q_sp in a_w) or (q_comp and q_csp in a_c) or (q_cini and q_cini in a_ns and _spaceless_word_match(a_c, q_cini)):
+                        r = 2 + a_pen
+                    elif (q_ini and a_i.startswith(q_ini)) or (q_cini and a_ci.startswith(q_cini)):
+                        r = 4 + a_pen
+                    else:
+                        r = 99
                     if r < rank: rank = r
 
                 if rank < 99:
@@ -1845,11 +1890,11 @@ class KaraokeApp(QWidget):
             'countdown_type': 'Sprites (Individual Images)',
             'countdown_individual_step_ms': 500, 'countdown_stacked_step_ms': 500,
             'countdown_4lines_placement': 'Default',
-            'countdown_sprite_4': 'C:/Program Files/Megaoke/assets/s04.png',
-            'countdown_sprite_3': 'C:/Program Files/Megaoke/assets/s03.png',
-            'countdown_sprite_2': 'C:/Program Files/Megaoke/assets/s02.png',
-            'countdown_sprite_1': 'C:/Program Files/Megaoke/assets/s01.png',
-            'countdown_sprite_go': '', 'countdown_stacked_spacing': 10,
+            'countdown_sprite_4': asset_path('signal', 'signal_11.png'),
+            'countdown_sprite_3': asset_path('signal', 'signal_12.png'),
+            'countdown_sprite_2': asset_path('signal', 'signal_13.png'),
+            'countdown_sprite_1': asset_path('signal', 'signal_14.png'),
+            'countdown_sprite_go': asset_path('signal', 'signal_15.png'), 'countdown_stacked_spacing': 10,
             'midi_device': 'Soundfont (BASSMIDI) Port 0',
             'midi_device_2': 'Soundfont (BASSMIDI) Port 1',
             'dual_midi_port': True,
@@ -1901,13 +1946,17 @@ class KaraokeApp(QWidget):
             'key_reserve': 'Enter',
             'key_playback_mode': 'R', 'key_transpose_up': 'I', 'key_transpose_down': 'K',
             'key_melody': 'F2', 'key_voucher': 'Ctrl+V', 'key_ticket_next': 'Ctrl+T', 'key_hide_buttons': 'F4', 'key_cancel': 'C',
-            'key_left': 'Left', 'key_right': 'Right', 'key_open_menu': 'F1',
+            'key_left': 'Left', 'key_right': 'Right', 'key_open_menu': 'Ctrl+F',
             'key_add_midi': 'F10',
             'key_song_menu': 'F12', 'key_volume_up': '=', 'key_volume_down': '-',
             'key_tempo_up': ']', 'key_tempo_down': '[',
             'key_bgv_cycle': 'F7', 'key_smart_link': 'Ctrl+I',
-            'idx_folder_path': 'C:/songfilepack',
-            'numbersound_path': 'C:/Program Files/MegaOke/assets/sound',
+            'idx_folder_path': (
+                os.path.join(APP_ROOT, 'Platinum 6.2026')
+                if os.path.isdir(os.path.join(APP_ROOT, 'Platinum 6.2026'))
+                else 'C:/songfilepack'
+            ),
+            'numbersound_path': PLF_DIR,
             'midi_transpose': 0, 'midi_mute_states': [False] * 16,
             'midi_lock_states': [False] * 9 + [True] + [False] * 6,
             'melody_channel': 0, 'melody_level': 5,
@@ -4507,6 +4556,16 @@ class KaraokeApp(QWidget):
             art_  = s_.get('artistName') or ''
             t_n = _norm_search_text(name_)
             a_n = _norm_search_text(art_)
+            t_c = _compact_search_text(name_)
+            a_c = _compact_search_text(art_)
+            t_w = " " + t_n
+            a_w = " " + a_n
+            t_cw = t_w if t_c == t_n else (" " + t_c)
+            a_cw = a_w if a_c == a_n else (" " + a_c)
+            t_i = "".join(w[0] for w in t_n.split())
+            a_i = "".join(w[0] for w in a_n.split())
+            t_ci = t_i if t_c == t_n else "".join(w[0] for w in t_c.split())
+            a_ci = a_i if a_c == a_n else "".join(w[0] for w in a_c.split())
             self.search_index.append((
                 str(s_.get('code', '')),
                 name_.upper(),
@@ -4516,10 +4575,16 @@ class KaraokeApp(QWidget):
                 s_.get('name'),
                 s_.get('artistName'),
                 s_.get('type', 'midi'),
-                " " + t_n,                                   # title_words (space-padded)
-                " " + a_n,                                   # artist_words
-                "".join(w[0] for w in t_n.split()),          # title initials
-                "".join(w[0] for w in a_n.split()),          # artist initials
+                t_w,                                         # title_words (space-padded)
+                a_w,                                         # artist_words
+                t_i,                                         # title initials
+                a_i,                                         # artist initials
+                t_cw,                                        # title_compact (space-padded)
+                a_cw,                                        # artist_compact
+                t_ci,                                        # title compact initials
+                a_ci,                                        # artist compact initials
+                t_c.replace(" ", ""),                        # title_spaceless
+                a_c.replace(" ", ""),                        # artist_spaceless
             ))
 
         # Keep the projector-remote search worker's index in sync too
@@ -4721,8 +4786,11 @@ class KaraokeApp(QWidget):
         if key == Qt.Key_F8:
             if 0 <= self.search_selection_index < len(self.search_filtered_results):
                 code = self.search_filtered_results[self.search_selection_index][0]
-                self.toggle_search()
-                self.play_song_by_code(str(code))
+                if self._confirm_play_song(code):
+                    self.toggle_search()
+                    self.play_song_by_code(str(code))
+                else:
+                    self.log_to_status('Kept the current song.')
             return
 
         if key == Qt.Key_Return or key == Qt.Key_Enter:
@@ -4825,9 +4893,12 @@ class KaraokeApp(QWidget):
         if action == "RES":
             self.reserve_song(code)
         elif action == "PLAY":
-            if self.search_active:
-                self.toggle_search()
-            self.play_song_by_code(code)
+            if self._confirm_play_song(code):
+                if self.search_active:
+                    self.toggle_search()
+                self.play_song_by_code(code)
+            else:
+                self.log_to_status('Kept the current song.')
         elif action == "FIRST":
             self.reserve_song_first(code)
         elif action == "PILL_CYCLE":
@@ -6555,12 +6626,65 @@ class KaraokeApp(QWidget):
 
         # ----------------------------------------
 
+    def request_manual_next(self):
+        """Button Next. Score and ranking screens still advance immediately.
+        Skipping a song that is actually playing goes through the confirm."""
+        if self.painter.ui_state in ('SCORING', 'RANKING'):
+            self.on_next_song()
+            return
+        self._on_next_with_fadeout()
+
+    def _skip_confirm_parent(self):
+        """In projector mode the song is on the TV, so the question stays on the laptop."""
+        remote = getattr(self, 'remote_window', None)
+        if getattr(self, 'is_projector_mode', False) and remote is not None and remote.isVisible():
+            return remote
+        return self
+
+    def _confirm_skip_current_song(self):
+        """Ask before a manual Next cuts off the song that is on right now."""
+        if not self.current_song_code_playing or self.painter.ui_state != 'PLAYING':
+            return True
+        playing = getattr(self.painter, 'info_text_playing', '') or self.current_song_code_playing
+        upcoming = getattr(self.painter, 'info_text_next', '') or ''
+        if not upcoming or upcoming == 'None':
+            upcoming = 'Nothing queued'
+        dialog = SkipSongDialog(playing, upcoming, self._skip_confirm_parent())
+        return dialog.exec_() == QDialog.Accepted
+
+    def _confirm_play_song(self, code_str):
+        """Ask before playing a chosen song immediately if another song is on."""
+        if not self.current_song_code_playing or self.painter.ui_state != 'PLAYING':
+            return True
+        playing = getattr(self.painter, 'info_text_playing', '') or self.current_song_code_playing
+        code = str(code_str).zfill(6)
+        song = self.find_song_by_code(code) if hasattr(self, 'find_song_by_code') else None
+        if song:
+            name = song.get('name') or code
+            artist = song.get('artistName') or ''
+            chosen = f"{name} - {artist}" if artist else name
+        else:
+            chosen = code
+        dialog = SkipSongDialog(playing, chosen, self._skip_confirm_parent())
+        return dialog.exec_() == QDialog.Accepted
+
+    def request_play_song(self, code_str):
+        """Play a song immediately, confirming first if one is already playing."""
+        if not self._confirm_play_song(code_str):
+            self.log_to_status('Kept the current song.')
+            return False
+        self.play_song_by_code(str(code_str))
+        return True
+
     def _on_next_with_fadeout(self):
         """Next-button handler: fade out graphics first, then advance the queue."""
         if self._manual_skip_blocked():
             self.log_to_status('Song finishing — waiting for the next queued song.')
             return
         if self.painter.ui_state in ('SCORING', 'RANKING'):
+            return
+        if not self._confirm_skip_current_song():
+            self.log_to_status('Kept the current song.')
             return
         if hasattr(self, 'painter') and self.painter.ui_state == 'PLAYING':
             self.painter.start_graphics_fadeout(callback=self.on_next_song)

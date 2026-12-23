@@ -112,7 +112,7 @@ from PyQt5.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QP
                              QGraphicsOpacityEffect, QTextEdit, QStackedWidget)
 
 from PyQt5.QtGui import (QFont, QIcon, QKeySequence, QKeyEvent, QColor, QPixmap, QPainter,
-                          QPainterPath, QFontMetrics)
+                          QPainterPath, QFontMetrics, QPalette)
 from PyQt5.QtCore import Qt, QSize, QTimer, QEvent, QThread, pyqtSignal as _pyqtSignal
 from megaoke.resources import resources_rc
 
@@ -1459,12 +1459,12 @@ class ProjectorSearchPanel(_QWidget):
 
     @staticmethod
     def _search_char_ok(ch):
-        return ch.isalpha() or ch == " "
+        return ch.isprintable() and not ch.isdigit()
 
     def _sanitize_search(self, text):
-        """Letters (any language) and spaces only - strips digits/symbols from
-        typing, pasting or IME so the box can never collide with the song code
-        or voucher entry."""
+        """Printable non-digit characters only - strips digits from typing,
+        pasting or IME so the box can never collide with the song code or
+        voucher entry, while allowing symbols like ' - . & in titles/artists."""
         clean = "".join(ch for ch in text if self._search_char_ok(ch))
         if clean != text:
             pos = self.search_box.cursorPosition()
@@ -1549,7 +1549,10 @@ class ProjectorSearchPanel(_QWidget):
     def _act_play(self):
         code = self._selected_code()
         if code:
-            self.app.play_song_by_code(code)
+            if hasattr(self.app, 'request_play_song'):
+                self.app.request_play_song(code)
+            else:
+                self.app.play_song_by_code(code)
 
     # ── keyboard handling inside the search box ──────────────────────────
     def eventFilter(self, obj, ev):
@@ -1599,6 +1602,81 @@ class ProjectorSearchPanel(_QWidget):
                     self.hide()
                 return True
         return super().eventFilter(obj, ev)
+
+
+class SkipSongDialog(QDialog):
+    """Confirms a manual Next that would cut off the song currently playing."""
+
+    def __init__(self, playing, upcoming, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Play next song?")
+        self.setModal(True)
+        self.setMinimumWidth(480)
+        self.setStyleSheet("""
+            QDialog { background-color: #1b2838; }
+            QLabel { color: #e8eef8; background: transparent; }
+            QPushButton {
+                color: white; background: #254154; border: none; border-radius: 6px;
+                padding: 10px 18px; font: bold 15px 'Segoe UI'; min-width: 140px;
+            }
+            QPushButton:hover { background: #326074; }
+            QPushButton:focus { border: 2px solid #7ce2df; }
+            QPushButton#keep { background: #1f6f4a; }
+            QPushButton#keep:hover { background: #26875a; }
+            QPushButton#skip { background: #8e24aa; }
+            QPushButton#skip:hover { background: #9c27b0; }
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(8)
+
+        title = QLabel("Are you sure you want to play the next song now?")
+        title.setWordWrap(True)
+        title.setStyleSheet("color: #ffffff; font: bold 18px 'Segoe UI';")
+        layout.addWidget(title)
+
+        warning = QLabel("This will skip the current song.")
+        warning.setWordWrap(True)
+        warning.setStyleSheet("color: #ffcc80; font: 15px 'Segoe UI';")
+        layout.addWidget(warning)
+
+        layout.addWidget(self._song_block("NOW PLAYING", playing or "—", "#00bcd4"))
+        layout.addWidget(self._song_block("UP NEXT", upcoming or "Nothing queued", "#ffb74d"))
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        keep = QPushButton("Keep this song")
+        keep.setObjectName("keep")
+        keep.setAutoDefault(True)
+        keep.setDefault(True)
+        keep.clicked.connect(self.reject)
+        skip = QPushButton("Play next")
+        skip.setObjectName("skip")
+        skip.setAutoDefault(False)
+        skip.clicked.connect(self.accept)
+        buttons.addWidget(keep)
+        buttons.addWidget(skip)
+        layout.addSpacing(8)
+        layout.addLayout(buttons)
+        keep.setFocus()
+
+    @staticmethod
+    def _song_block(caption, text, color):
+        frame = QFrame()
+        frame.setStyleSheet(
+            "QFrame { background: #101820; border: 1px solid #345; border-radius: 6px; }"
+            "QLabel { border: none; background: transparent; }")
+        column = QVBoxLayout(frame)
+        column.setContentsMargins(12, 8, 12, 8)
+        column.setSpacing(2)
+        cap = QLabel(caption)
+        cap.setStyleSheet(f"color: {color}; font: bold 11px 'Segoe UI';")
+        name = QLabel(text)
+        name.setWordWrap(True)
+        name.setStyleSheet("color: #ffffff; font: bold 16px 'Segoe UI';")
+        column.addWidget(cap)
+        column.addWidget(name)
+        return frame
 
 
 class RemoteControlWindow(QWidget):
@@ -1684,7 +1762,7 @@ class RemoteControlWindow(QWidget):
             # Direct method calls — no key event needed, no mismatch possible
             'PLAY':       'on_enter_key',
             'STOP':       'on_stop',
-            'NEXT':       'on_next_song',
+            'NEXT':       'request_manual_next',
             'REPEAT':     'toggle_playback_mode',
             'KEY_UP':     'on_transpose_up',
             'KEY_DOWN':   'on_transpose_down',
@@ -1907,20 +1985,57 @@ class RemoteControlWindow(QWidget):
         info_layout.setContentsMargins(8, 8, 8, 8)
         info_layout.setSpacing(10)
 
-        # ── VFD widget – expands to fill the panel height ──────────────────
+        # ── VFD widget – song code / timer, same display the operator already has ──
         if DotMatrixDisplay is not None:
             _VFDWidget._load_vfd_font()          # reuse DS-Digital for the timer
             vfd = DotMatrixDisplay()
             vfd.set_status_font(_VFDWidget._VFD_FONT_FAMILY, _VFDWidget._VFD_FONT_SCALE)
         else:
             vfd = _VFDWidget()
-        vfd.setMinimumSize(230, 150)
+        vfd.setMinimumSize(230, 120)
         vfd.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        info_layout.addWidget(vfd, 1)      # display takes the whole panel width
+        info_layout.addWidget(vfd, 1)
         setattr(self, f"vfd_{suffix}", vfd)
 
-        info_panel.setMinimumHeight(200)
+        # The TV only shows the song. These two lines stay on the laptop.
+        songs = QWidget()
+        songs.setMinimumWidth(240)
+        songs.setStyleSheet("background: transparent;")
+        songs_layout = QVBoxLayout(songs)
+        songs_layout.setContentsMargins(2, 0, 2, 0)
+        songs_layout.setSpacing(1)
+        songs_layout.addWidget(self._song_readout(
+            "NOW PLAYING", "#00bcd4", f"now_playing_marquee_{suffix}"))
+        songs_layout.addWidget(self._song_readout(
+            "UP NEXT", "#ffb74d", f"next_song_marquee_{suffix}"))
+        info_layout.addWidget(songs)
+
+        info_panel.setMinimumHeight(210)
         return info_panel
+
+    def _song_readout(self, caption, color, attr):
+        """Caption plus a scrolling title line. refresh_status() fills the line."""
+        block = QWidget()
+        block.setStyleSheet("background: transparent;")
+        column = QVBoxLayout(block)
+        column.setContentsMargins(0, 2, 0, 0)
+        column.setSpacing(0)
+        cap = QLabel(caption)
+        cap.setStyleSheet(
+            f"color: {color}; font: bold 11px 'Segoe UI'; background: transparent; border: none;")
+        line = _MarqueeLabel("—")
+        font = QFont("Segoe UI", 11)
+        font.setBold(True)
+        line.setFont(font)
+        line.setFixedHeight(line.fontMetrics().height() + 6)
+        palette = line.palette()
+        palette.setColor(QPalette.WindowText, QColor("#ffffff"))
+        line.setPalette(palette)
+        line.setStyleSheet("color: #ffffff; background: transparent; border: none;")
+        setattr(self, attr, line)
+        column.addWidget(cap)
+        column.addWidget(line)
+        return block
 
     def _make_credit_label(self):
         """'COIN CREDITS: n' strip under the LED matrix (Coin Mode only)."""
@@ -3293,10 +3408,21 @@ class SongMenuDialog(QDialog):
             elif song_type in ('user_mp3', 'mp3'): icon = "💿"
             elif song_type == 'user_midi': icon = "🎹" # [NEW] Icon for User MIDI
 
+            title = song.get("name", "N/A")
+            singer = song.get("artistName", "N/A")
+            from megaoke.app import _norm_search_text, _compact_search_text
+            t_comp = _compact_search_text(title)
+            s_comp = _compact_search_text(singer)
             song_data = {
                 "code": str(song.get("code", 0)).zfill(6),
-                "title": song.get("name", "N/A"),
-                "singer": song.get("artistName", "N/A"),
+                "title": title,
+                "singer": singer,
+                "title_norm": _norm_search_text(title),
+                "title_compact": t_comp,
+                "title_spaceless": t_comp.replace(" ", ""),
+                "singer_norm": _norm_search_text(singer),
+                "singer_compact": s_comp,
+                "singer_spaceless": s_comp.replace(" ", ""),
                 "lang_id": song.get("lang_id", 0),
                 "sort_char": song.get("sort_char", "?"),
                 "icon": icon
@@ -3330,6 +3456,15 @@ class SongMenuDialog(QDialog):
         allowed_ids = self.tab_index_to_ids.get(tab_index) # Set of IDs or None
 
         search_text = self.search_box.text().lower().strip()
+        if search_text:
+            from megaoke.app import _norm_search_text, _compact_search_text
+            q_norm = _norm_search_text(search_text)
+            q_comp = _compact_search_text(search_text)
+            q_ns = q_comp.replace(" ", "")
+        else:
+            q_norm = ""
+            q_comp = ""
+            q_ns = ""
         filtered_list = []
 
         for song in self.full_song_list_cache:
@@ -3340,9 +3475,15 @@ class SongMenuDialog(QDialog):
 
             # 2. Filter by Search Text OR Alphabet
             if search_text:
-                if not (search_text in song["code"] or
-                        search_text in song["title"].lower() or
-                        search_text in song["singer"].lower()):
+                matched = (
+                    search_text in song["code"] or
+                    search_text in song["title"].lower() or
+                    search_text in song["singer"].lower() or
+                    (q_norm and (q_norm in song["title_norm"] or q_norm in song["singer_norm"])) or
+                    (q_comp and (q_comp in song["title_compact"] or q_comp in song["singer_compact"])) or
+                    (q_ns and (q_ns in song["title_spaceless"] or q_ns in song["singer_spaceless"]))
+                )
+                if not matched:
                     continue
             else:
                 if alpha_filter != '@' and song["sort_char"] != alpha_filter:
@@ -3434,8 +3575,12 @@ class SongMenuDialog(QDialog):
     def action_play(self, row):
         code = self.get_code_at_row(row)
         if code and self.main_window:
-            self.main_window.play_song_by_code(code)
-            self.close()
+            if hasattr(self.main_window, 'request_play_song'):
+                if self.main_window.request_play_song(code):
+                    self.close()
+            else:
+                self.main_window.play_song_by_code(code)
+                self.close()
 
     def on_double_click(self, item: QTableWidgetItem):
         self.action_reserve(item.row())

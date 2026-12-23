@@ -4,7 +4,7 @@ Coin-operated karaoke player for Windows: MEGIDX song database, MIDI/MP3/MTV
 playback, animated lyrics, scoring, queue + voucher credits, and a phone remote
 ("Smart Link").
 
-Version: **27.3.67** (single source: `megaoke/__init__.py`).
+Version: **27.3.68** (single source: `megaoke/__init__.py`).
 
 ---
 
@@ -100,17 +100,61 @@ licensing: anyone with the machine can read the key.
 
 ---
 
-## Built-in playback
+## Built-in playback & building executables
 
 Background video uses the Python OpenCV decoder, while audio and audible video
-use Qt's native media service. Built-in MIDI synthesis uses the bundled engine
-and a General MIDI SoundFont. No separate media player or virtual MIDI routing
-application is required. Native Qt uses stereo when left/right channel routing
-is unsupported, and media compatibility depends on the OS codecs.
+use Qt's native media service (Windows Media Foundation on Windows, GStreamer on
+Linux). Built-in MIDI synthesis uses the bundled BASSMIDI engine and a General
+MIDI SoundFont. No separate media player (VLC) or virtual MIDI routing
+application (loopMIDI / 88emu) is required. Native Qt uses stereo when
+left/right channel routing is unsupported, and media compatibility depends on
+the OS codecs.
 
-Linux setup, the prepared Kali launcher, and measured test results are documented
-in [docs/LINUX_TESTING.md](docs/LINUX_TESTING.md). Minimal Linux installations need
-standard GUI/audio libraries in addition to Python packages.
+### Windows (from source or PyInstaller EXE)
+
+1. Install Python 3.11 (64-bit) and dependencies:
+   ```powershell
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\activate
+   pip install -r requirements.txt
+   ```
+2. Run from source: `python -m megaoke` (or `python megaoke.pyw`).
+3. Build standalone folder (`dist-win\MegaOke\MegaOke.exe`):
+   ```powershell
+   pip install pyinstaller
+   python -m PyInstaller --noconfirm --distpath dist-win MegaOke.spec
+   Copy-Item "assets" "dist-win\MegaOke\assets" -Recurse -Force
+   Copy-Item "bass.dll","bassmidi.dll" "dist-win\MegaOke\" -Force
+   ```
+   `MegaOke.spec` bundles `mido` submodules/`rtmidi` and excludes `vlc`. On
+   Windows, `QT_MULTIMEDIA_PREFERRED_PLUGINS=windowsmediafoundation` is enabled
+   automatically for MP3/video playback.
+
+### Linux (Linux Mint / Ubuntu / Debian / WSL)
+
+1. Install system GUI, GStreamer audio, and SoundFont packages:
+   ```sh
+   sudo apt-get update && sudo apt-get install --no-install-recommends -y \
+     python3-venv python3-pip binutils libgl1 libegl1 libglib2.0-0 libdbus-1-3 \
+     libpulse0 libpulse-mainloop-glib0 libasound2-plugins \
+     libxcb-xinerama0 libxcb-shape0 libxkbcommon-x11-0 libxcb-icccm4 \
+     libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xfixes0 libxcb-randr0 \
+     fonts-dejavu-core libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 \
+     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav \
+     gstreamer1.0-pulseaudio timgm6mb-soundfont
+   ```
+   *(On newer Debian/Ubuntu/Kali rolling releases, `libglib2.0-0t64` and `libasound2t64` replace `libglib2.0-0` / `libasound2`.)*
+2. Create a venv and install Python packages:
+   ```sh
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+3. For built-in MIDI playback, download Linux x86-64 `libbass.so` and
+   `libbassmidi.so` from https://www.un4seen.com/bass.html and place them in the
+   repo root (or next to the built executable), then select
+   `/usr/share/sounds/sf2/TimGM6mb.sf2` in **Settings → Audio → BASSMIDI Settings**.
+4. See [docs/LINUX_TESTING.md](docs/LINUX_TESTING.md) for full Linux VM, WSL, and
+   PyInstaller build details.
 
 Search, Settings, and Up next stay available at the top right. Click another
 button to switch directly without closing the current panel first. Up next has
