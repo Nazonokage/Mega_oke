@@ -6,9 +6,12 @@ up here immediately (no duplicated table to fall out of date).
 from html import escape
 
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QDialog, QDialogButtonBox, QTextBrowser, QVBoxLayout, QWidget, QTabWidget, QLabel,
 )
+
+from megaoke.core.config import get_default_ui_font_family
 
 # Things the operator cannot rebind. Keep this list honest: every entry is a key
 # handled directly in KaraokeApp.keyPressEvent or the setup screen.
@@ -89,19 +92,25 @@ class ShortcutGuideDialog(QDialog):
         self.resize(820, 650)
         if parent is not None:
             self.resize(min(820, max(320, parent.width()-40)), min(650, max(260, parent.height()-60)))
-        self.setStyleSheet("""
-            QDialog { background: #101b2d; color: #f0f4fc; }
-            QLabel { color: #f0f4fc; font: bold 26px 'Segoe UI'; }
-            QTabWidget::pane { border: 1px solid #426478; }
-            QTabBar::tab { background: #1a3045; color: #f0f4fc; padding: 10px 18px; font: 18px 'Segoe UI'; }
-            QTabBar::tab:selected { background: #285169; }
-            QPushButton { background: #254154; color: white; padding: 8px 22px; font: 18px 'Segoe UI'; }
+        ui_font = get_default_ui_font_family()
+        self.setStyleSheet(f"""
+            QDialog {{ background: #101b2d; color: #f0f4fc; }}
+            QLabel {{ color: #f0f4fc; font: bold 24px '{ui_font}'; }}
+            QTabWidget::pane {{ border: 1px solid #426478; }}
+            QTabBar::tab {{ background: #1a3045; color: #f0f4fc; padding: 10px 20px; font: 16px '{ui_font}'; }}
+            QTabBar::tab:selected {{ background: #285169; }}
+            QPushButton {{ background: #254154; color: white; padding: 8px 22px; font: 16px '{ui_font}'; }}
         """)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 12)
         layout.addWidget(QLabel('Welcome to MegaOke', self))
         self.tabs = QTabWidget(self)
+        tab_bar = self.tabs.tabBar()
+        tab_bar.setFont(QFont(ui_font, 12))
+        tab_bar.setUsesScrollButtons(False)
+        tab_bar.setElideMode(Qt.ElideNone)
+        tab_bar.setExpanding(False)
         self.learn_browser = QTextBrowser(self)
         self.learn_browser.setHtml(STYLE + """
             <h2>Find your next song</h2>

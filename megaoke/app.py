@@ -26,6 +26,10 @@ if sys.platform == 'win32':
 
 MP3_LYRIC_OFFSET_MS = -200
 
+if sys.platform.startswith("linux") and os.environ.get("WSL_DISTRO_NAME"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+    os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+
 import glob
 import threading
 from megaoke.resources import resources_rc
