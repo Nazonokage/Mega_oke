@@ -1,3 +1,3 @@
 """MegaOke karaoke player package."""
 
-__version__ = "27.3.68"
+__version__ = "27.3.69"

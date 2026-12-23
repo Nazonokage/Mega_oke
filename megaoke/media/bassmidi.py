@@ -55,20 +55,38 @@ _CONFIG_PATH = os.path.join(os.path.expanduser("~"), "bassmidi_config.json")
 # Ensure the home directory exists (it always should, but be safe)
 os.makedirs(os.path.dirname(_CONFIG_PATH), exist_ok=True)
 
+def _default_soundfont() -> str:
+    """Pick a sensible default SoundFont for the current platform."""
+    bundled = os.path.join(_APP_ROOT, "assets", "sf2", "mega.sf2")
+    if os.path.exists(bundled):
+        return bundled
+    if sys.platform == "win32":
+        return "C:/Program Files/MegaOke/assets/sf2/mega.sf2"
+    for candidate in (
+        "/usr/share/sounds/sf2/default-GM.sf2",
+        "/usr/share/sounds/sf2/TimGM6mb.sf2",
+        "/usr/share/soundfonts/default.sf2",
+        "/usr/share/soundfonts/FluidR3_GM.sf2",
+    ):
+        if os.path.exists(candidate):
+            return candidate
+    return ""
+
+
 # ---------------------------------------------------------------------------
 # Default config
 # ---------------------------------------------------------------------------
 _DEFAULTS: dict = {
-    "soundfont":         "C:/Program Files/MegaOke/assets/sf2/mega.sf2",
+    "soundfont":         _default_soundfont(),
     "soundfonts":        [],   # legacy — migrated on load
-    "audio_output":      "directsound",
+    "audio_output":      "directsound" if sys.platform == "win32" else "pulseaudio",
     "wasapi_exclusive":  False,
     "audio_device_index": -1,
     "sample_rate":       44100,
     "polyphony":         124,
     "async_mode":        False,
-    "buffer_ms":         20,
-    "allow_unsafe_buffer": True,  # user opt-in to bypass the 150ms safety floor
+    "buffer_ms":         20 if sys.platform == "win32" else 150,
+    "allow_unsafe_buffer": sys.platform == "win32",  # user opt-in to bypass the 150ms safety floor
     "master_volume":     100,
     "sf_load_mode":      0,
     "reverb_enabled":    True,
@@ -1155,13 +1173,19 @@ class BassMidiDriver:
         self._free_soundfont_locked()
 
         sf_path = self._config.get("soundfont", "").strip()
-        if not sf_path:
-            print("[BASSMIDI] No soundfont configured — streams will be silent.")
-            return
-
-        if not os.path.exists(sf_path):
-            print(f"[BASSMIDI] Soundfont file not found: {sf_path}")
-            return
+        if not sf_path or not os.path.exists(sf_path):
+            if not sf_path:
+                print("[BASSMIDI] No soundfont configured — checking defaults.")
+            else:
+                print(f"[BASSMIDI] Soundfont file not found: {sf_path}")
+            fallback = _default_soundfont()
+            if fallback and os.path.exists(fallback) and fallback != sf_path:
+                print(f"[BASSMIDI] Using fallback soundfont: {fallback}")
+                sf_path = fallback
+            else:
+                if not sf_path:
+                    print("[BASSMIDI] No soundfont available — streams will be silent.")
+                return
 
         load_mode = int(self._config.get("sf_load_mode", 0))
         # Only Memory-Map has a real BASS_MIDI_FontInit flag; the other

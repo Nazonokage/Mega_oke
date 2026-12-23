@@ -4,7 +4,7 @@ Coin-operated karaoke player for Windows: MEGIDX song database, MIDI/MP3/MTV
 playback, animated lyrics, scoring, queue + voucher credits, and a phone remote
 ("Smart Link").
 
-Version: **27.3.68** (single source: `megaoke/__init__.py`).
+Version: **27.3.69** (single source: `megaoke/__init__.py`).
 
 ---
 
