@@ -34,9 +34,9 @@ megaoke_settings.json
 *.sf2
 *.sf3
 vlc/
-Sound/
-signal/
-Platinum 6.2026/
+/Sound/
+/signal/
+/Platinum 6.2026/
 
 # OS
 Thumbs.db
