@@ -736,7 +736,8 @@ class KaraokeApp(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("MegaOke 27.3.67")
+        from megaoke import __version__
+        self.setWindowTitle(f"MegaOke {__version__}")
         self.setWindowIcon(QIcon(":/icons/kara.ico"))
         self.resize(1200, 690)
 
@@ -9339,10 +9340,11 @@ def _main_inner():
     painter.setRenderHint(QPainter.TextAntialiasing)
     font = QFont("Arial", 24, QFont.Bold)
     painter.setFont(font)
+    from megaoke import __version__
     painter.setPen(QColor("black"))
-    painter.drawText(22, 52, "Version 27.3.67")
+    painter.drawText(22, 52, f"Version {__version__}")
     painter.setPen(QColor("white"))
-    painter.drawText(20, 50, "Version 27.3.67")
+    painter.drawText(20, 50, f"Version {__version__}")
     font_small = QFont("Arial", 10)
     painter.setFont(font_small)
     painter.setPen(QColor("#cccccc"))

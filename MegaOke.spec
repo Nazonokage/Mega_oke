@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-datas = []
+datas = [('Changelogs.md', '.')]
 datas += collect_data_files('pykakasi')
 datas += collect_data_files('pypinyin')
 datas += collect_data_files('korean_romanizer')

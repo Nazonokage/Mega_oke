@@ -4150,8 +4150,9 @@ class AboutDialog(QDialog):
         layout.addWidget(self.logo_label)
 
         # --- Text ---
+        from megaoke import __version__
         info_label = QLabel(
-            "MegaOke 27.3.67\n"
+            f"MegaOke {__version__}\n"
             "Offline Karaoke MIDI Platform\n"
             " \n"
             "Built-in audio and video playback\n"
