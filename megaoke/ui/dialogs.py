@@ -1679,6 +1679,66 @@ class SkipSongDialog(QDialog):
         return frame
 
 
+class DuplicateQueueDialog(QDialog):
+    """Confirms reserving a song that is already present in the queue."""
+
+    def __init__(self, song_label, code_str="", position_text="", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Song already in queue")
+        self.setModal(True)
+        self.setMinimumWidth(460)
+        self.setStyleSheet("""
+            QDialog { background-color: #1b2838; }
+            QLabel { color: #e8eef8; background: transparent; }
+            QPushButton {
+                color: white; background: #254154; border: none; border-radius: 6px;
+                padding: 10px 18px; font: bold 15px 'Segoe UI'; min-width: 140px;
+            }
+            QPushButton:hover { background: #326074; }
+            QPushButton:focus { border: 2px solid #7ce2df; }
+            QPushButton#cancel { background: #254154; }
+            QPushButton#cancel:hover { background: #326074; }
+            QPushButton#reserve { background: #1f6f4a; }
+            QPushButton#reserve:hover { background: #26875a; }
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 18)
+        layout.setSpacing(8)
+
+        title = QLabel("This song is already in the queue.")
+        title.setWordWrap(True)
+        title.setStyleSheet("color: #ffffff; font: bold 18px 'Segoe UI';")
+        layout.addWidget(title)
+
+        sub = QLabel("Do you want to reserve another copy?")
+        sub.setWordWrap(True)
+        sub.setStyleSheet("color: #ffcc80; font: 15px 'Segoe UI';")
+        layout.addWidget(sub)
+
+        detail_text = song_label or code_str or "Unknown Song"
+        if code_str and code_str not in detail_text:
+            detail_text = f"{code_str} · {detail_text}"
+        caption = f"ALREADY QUEUED ({position_text})" if position_text else "ALREADY QUEUED"
+        layout.addWidget(SkipSongDialog._song_block(caption, detail_text, "#00bcd4"))
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.setObjectName("cancel")
+        cancel_btn.setAutoDefault(True)
+        cancel_btn.setDefault(True)
+        cancel_btn.clicked.connect(self.reject)
+        reserve_btn = QPushButton("Reserve anyway")
+        reserve_btn.setObjectName("reserve")
+        reserve_btn.setAutoDefault(False)
+        reserve_btn.clicked.connect(self.accept)
+        buttons.addWidget(cancel_btn)
+        buttons.addWidget(reserve_btn)
+        layout.addSpacing(8)
+        layout.addLayout(buttons)
+        cancel_btn.setFocus()
+
+
 class RemoteControlWindow(QWidget):
     # ── style sheets for the two layout modes ───────────────────────────────
     _COMPACT_STYLE = """
@@ -4668,6 +4728,20 @@ class SettingsDialog(QDialog):
         ns_form.addRow(QLabel("Folder containing number sounds (n0.mp3 - n9.mp3), intro.mp3, "))
         ns_form.addRow(QLabel("and fanfare (score1.mp3 - score5.mp3."))
         ns_form.addRow(QLabel("Supports MIDI file for score and intro. (score1.mid - score5.mid, intro.mid)"))
+
+        self.startup_sound_check = QCheckBox("Enable Intro Sound on Startup")
+        self.startup_sound_check.setChecked(bool(self.current_settings.get('startup_sound_enabled', True)))
+        ns_form.addRow(self.startup_sound_check)
+
+        self.intro_volume_spin = QSpinBox()
+        self.intro_volume_spin.setRange(0, 100)
+        self.intro_volume_spin.setSuffix(" %")
+        self.intro_volume_spin.setValue(int(self.current_settings.get('intro_volume', 100)))
+        self.intro_volume_spin.setMaximumWidth(90)
+        ns_form.addRow("Intro Sound Volume:", self.intro_volume_spin)
+        self.startup_sound_check.toggled.connect(self.intro_volume_spin.setEnabled)
+        self.intro_volume_spin.setEnabled(self.startup_sound_check.isChecked())
+
         gen_col1_layout.addWidget(ns_group)
 
         # === User Content Folder (MTV/MP3) ===
@@ -5044,6 +5118,8 @@ class SettingsDialog(QDialog):
         self.idle_glow_color_btn.clicked.connect(lambda: self.pick_dynamic_color('idle_glow_color'))
         self.update_color_button(self.idle_glow_color_btn, self.idle_glow_color)
         self.idle_glow_color_btn.setMaximumWidth(110)
+        self.idle_glow_check.toggled.connect(self.idle_glow_color_btn.setEnabled)
+        self.idle_glow_color_btn.setEnabled(self.idle_glow_check.isChecked())
 
         idle_color_grid.addWidget(self.idle_glow_check, _icg_row, 0)
         idle_color_grid.addWidget(self.idle_glow_color_btn, _icg_row, 1)
@@ -5332,6 +5408,14 @@ class SettingsDialog(QDialog):
         self.queue_limit_spin.setValue(int(self.current_settings.get('queue_display_limit', 8)))
         self.queue_limit_spin.setMaximumWidth(90)
         queue_ctrl_form.addRow("Queue Display Limit (small/big screen):", self.queue_limit_spin)
+
+        self.overlay_auto_dismiss_spin = QSpinBox()
+        self.overlay_auto_dismiss_spin.setRange(0, 60)
+        self.overlay_auto_dismiss_spin.setSpecialValueText("Off")
+        self.overlay_auto_dismiss_spin.setSuffix(" s")
+        self.overlay_auto_dismiss_spin.setValue(int(self.current_settings.get('overlay_auto_dismiss_sec', 7)))
+        self.overlay_auto_dismiss_spin.setMaximumWidth(90)
+        queue_ctrl_form.addRow("Auto-Dismiss Overlays After:", self.overlay_auto_dismiss_spin)
 
         _queue_col1_layout.addWidget(queue_ctrl_group)
 
@@ -5725,6 +5809,13 @@ class SettingsDialog(QDialog):
         self.roman_pos_combo.setCurrentText(self.current_settings.get('romanization_position', 'Top'))
         roman_form.addRow("Placement:", self.roman_pos_combo)
 
+        def _sync_roman_enabled(checked):
+            self.roman_size_spin.setEnabled(checked)
+            self.roman_pos_combo.setEnabled(checked)
+
+        self.roman_enable_check.toggled.connect(_sync_roman_enabled)
+        _sync_roman_enabled(self.roman_enable_check.isChecked())
+
         # LICENSE RESTRICTION
         roman_group.setEnabled(self.is_licensed)
         col1_layout.addWidget(roman_group)
@@ -5895,6 +5986,8 @@ class SettingsDialog(QDialog):
         self.lyric_lookahead_spin.setSuffix(" ms")
         interlude_form.addRow("Reveal lyrics before start:", self.lyric_lookahead_spin)
         interlude_form.addRow(QLabel("Default: 8000ms (8s). Must be > Countdown (5s)."))
+        self.interlude_hiding_check.toggled.connect(self.lyric_lookahead_spin.setEnabled)
+        self.lyric_lookahead_spin.setEnabled(self.interlude_hiding_check.isChecked())
 
         # LICENSE RESTRICTION (Assuming this falls under Interlude Screen customizations)
         interlude_group.setEnabled(self.is_licensed)
@@ -7930,10 +8023,30 @@ class SettingsDialog(QDialog):
         self.show_ranking_check.setChecked(bool(self.current_settings.get('show_ranking_screen', True)))
         score_form.addRow(self.show_ranking_check)
 
-        # LICENSE RESTRICTION: Disable only detailed settings, keep Main Toggle active
-        if not self.is_licensed:
-            self.score_diff_combo.setEnabled(False)
-            self.show_ranking_check.setEnabled(False)
+        # --- Score Sound Volume ---
+        self.score_volume_spin = QSpinBox()
+        self.score_volume_spin.setRange(0, 100)
+        self.score_volume_spin.setSuffix(" %")
+        self.score_volume_spin.setValue(int(self.current_settings.get('score_volume', 100)))
+        self.score_volume_spin.setMaximumWidth(90)
+        score_form.addRow("Score Sound Volume:", self.score_volume_spin)
+
+        def _sync_scoring_enabled(*_):
+            scoring_on = self.score_mode_combo.currentIndex() != 0
+            self.score_diff_combo.setEnabled(scoring_on and self.is_licensed)
+            self.show_ranking_check.setEnabled(scoring_on and self.is_licensed)
+            self.score_volume_spin.setEnabled(scoring_on)
+            if hasattr(self, '_scoring_custom_content'):
+                self._scoring_custom_content.setEnabled(scoring_on and self.is_licensed)
+            if hasattr(self, '_score_mode_stack'):
+                for i in range(self._score_mode_stack.count()):
+                    w = self._score_mode_stack.widget(i)
+                    if w is not None:
+                        w.setEnabled(scoring_on)
+
+        self.score_mode_combo.currentIndexChanged.connect(_sync_scoring_enabled)
+        self._sync_scoring_enabled = _sync_scoring_enabled
+        _sync_scoring_enabled()
 
         layout.addWidget(self.score_group)
         layout.addStretch()
@@ -9327,6 +9440,9 @@ class SettingsDialog(QDialog):
             'score_mode': self.score_mode_combo.currentText(),
             'score_difficulty': self.score_diff_combo.currentText(),
             'show_ranking_screen': self.show_ranking_check.isChecked(),
+            'score_volume': self.score_volume_spin.value(),
+            'startup_sound_enabled': self.startup_sound_check.isChecked(),
+            'intro_volume': self.intro_volume_spin.value(),
 
             # Video Resolution
             'video_resolution': self.resolution_combo.currentText(),
@@ -9413,6 +9529,7 @@ class SettingsDialog(QDialog):
             'idle_glow_color': color_to_str(self.idle_glow_color),
             'show_reservation_queue': self.show_queue_check.isChecked(),
             'queue_display_limit': self.queue_limit_spin.value(),
+            'overlay_auto_dismiss_sec': self.overlay_auto_dismiss_spin.value(),
             'idle_greeting_1': self.idle_greet_1.text(),
             'idle_greeting_2': self.idle_greet_2.text(),
             'idle_greeting_1_color': color_to_str(self.idle_greeting_1_color),
@@ -9662,7 +9779,7 @@ class SettingsDialog(QDialog):
             'song_outline_color': '#000000', 'song_code_outline_color': '#000000',
             'song_title_outline_color': '#000000', 'queue_list_outline_color': '#000000',
             'current_title_outline_color': '#000000', 'current_playback_outline_color': '#000000',
-            'idle_glow_enabled': False, 'show_reservation_queue': True, 'queue_display_limit': 8, 'bg_display_mode': 'Fill',
+            'idle_glow_enabled': False, 'show_reservation_queue': True, 'queue_display_limit': 8, 'overlay_auto_dismiss_sec': 7, 'bg_display_mode': 'Fill',
             'queue_outline_thickness': 2, 'interlude_hiding_enabled': True, 'lyric_lookahead': 8000,
             'interlude_type': 'Text', 'interlude_text': 'Instrumental', 'interlude_image_path': '',
             'interlude_font_size': 48, 'interlude_color': '#ffffff',
@@ -9671,6 +9788,7 @@ class SettingsDialog(QDialog):
             'random_base_enabled': False,
             'random_outline_darker': False,
             'score_mode': 'No MIC for random scoring', 'score_difficulty': 'Normal', 'show_ranking_screen': True,
+            'score_volume': 100, 'startup_sound_enabled': True, 'intro_volume': 100,
             'score_container_size': 100,
             'score_num_size': 72, 'score_num_color': '#ffffff', 'score_num_glow_enabled': True,
             'score_num_glow_color': '#ffffff', 'score_num_glow_strength': 6,
@@ -9902,6 +10020,11 @@ class SettingsDialog(QDialog):
         self.score_mode_combo.setCurrentIndex(0)
         self.score_diff_combo.setCurrentText(defaults['score_difficulty'])
         self.show_ranking_check.setChecked(defaults['show_ranking_screen'])
+        self.score_volume_spin.setValue(defaults['score_volume'])
+        self.startup_sound_check.setChecked(defaults['startup_sound_enabled'])
+        self.intro_volume_spin.setValue(defaults['intro_volume'])
+        if hasattr(self, '_sync_scoring_enabled'):
+            self._sync_scoring_enabled()
         self.hide_status_check.setChecked(defaults['hide_status_bar'])
         self.show_info_check.setChecked(defaults['show_playback_info'])
         self.show_top_buttons_startup_check.setChecked(defaults['show_top_buttons_startup'])
@@ -9913,6 +10036,7 @@ class SettingsDialog(QDialog):
 
         self.show_queue_check.setChecked(defaults['show_reservation_queue'])
         self.queue_limit_spin.setValue(defaults['queue_display_limit'])
+        self.overlay_auto_dismiss_spin.setValue(defaults['overlay_auto_dismiss_sec'])
         self.idle_glow_check.setChecked(defaults['idle_glow_enabled'])
         self.idle_select_style_combo.setCurrentText(defaults['idle_select_style'])
         self.idle_bottom_text_gap_spin.setValue(defaults['idle_bottom_text_gap'])

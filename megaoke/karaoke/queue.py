@@ -37,6 +37,8 @@ is explicitly wired up to use it in a later step.
 
 from __future__ import annotations
 
+import json
+import os
 import random
 from typing import List, Optional, Iterable
 
@@ -321,3 +323,116 @@ class QueueManager:
     def count_of_code(self, code: str) -> int:
         """Returns how many reservations of `code` currently exist in the queue."""
         return sum(1 for entry in self._entries if entry.code == code)
+
+    # ------------------------------------------------------------------
+    # Serialization / crash-safe persistence helpers
+    # ------------------------------------------------------------------
+
+    def to_state(self, current_song_code: str = "") -> dict:
+        """Serialize queue entries and next slot_id into a JSON-safe dict."""
+        return {
+            "version": 1,
+            "next_slot_id": int(self._next_slot_id),
+            "current_song_code": str(current_song_code or ""),
+            "entries": [
+                {"slot_id": int(entry.slot_id), "code": str(entry.code)}
+                for entry in self._entries
+            ],
+        }
+
+    def load_state(self, data: object) -> str:
+        """Restore queue state from a parsed dict, ignoring malformed entries.
+
+        Returns the saved ``current_song_code`` string (or ``""``).
+        """
+        self._entries.clear()
+        self._next_slot_id = 1
+        if not isinstance(data, dict):
+            return ""
+
+        raw_entries = data.get("entries")
+        max_slot_id = 0
+        seen_ids = set()
+        if isinstance(raw_entries, list):
+            for item in raw_entries:
+                if not isinstance(item, dict):
+                    continue
+                code = item.get("code")
+                if not isinstance(code, str) or not code.strip():
+                    continue
+                raw_sid = item.get("slot_id")
+                try:
+                    sid = int(raw_sid)
+                except (TypeError, ValueError):
+                    sid = 0
+                if sid <= 0 or sid in seen_ids:
+                    sid = max_slot_id + 1
+                seen_ids.add(sid)
+                if sid > max_slot_id:
+                    max_slot_id = sid
+                self._entries.append(QueueEntry(sid, code.strip()))
+
+        try:
+            saved_next = int(data.get("next_slot_id", 1))
+        except (TypeError, ValueError):
+            saved_next = 1
+        self._next_slot_id = max(saved_next, max_slot_id + 1, 1)
+
+        current_code = data.get("current_song_code", "")
+        return current_code.strip() if isinstance(current_code, str) else ""
+
+
+def default_queue_path() -> str:
+    """Default per-user writable path for persisted queue state."""
+    from megaoke.core.settings_store import user_data_dir
+
+    return os.path.join(user_data_dir(), "queue.json")
+
+
+def save_queue_atomic(
+    queue_mgr: QueueManager,
+    path: Optional[str] = None,
+    current_song_code: str = "",
+) -> bool:
+    """Atomically persist the queue to disk (temp file -> flush + fsync -> os.replace)."""
+    target = path or default_queue_path()
+    directory = os.path.dirname(target)
+    temp_path = f"{target}.{os.getpid()}.tmp"
+    try:
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        payload = queue_mgr.to_state(current_song_code=current_song_code)
+        with open(temp_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.replace(temp_path, target)
+        return True
+    except OSError:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+        return False
+
+
+def load_queue_safe(queue_mgr: QueueManager, path: Optional[str] = None) -> str:
+    """Load persisted queue state from disk with corruption fallback.
+
+    Never raises on missing, unreadable, or corrupt files. Returns the saved
+    ``current_song_code`` if present, or ``""``.
+    """
+    target = path or default_queue_path()
+    try:
+        if not os.path.isfile(target):
+            return ""
+        with open(target, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return ""
+    return queue_mgr.load_state(data)
+

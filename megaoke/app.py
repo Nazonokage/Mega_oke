@@ -67,9 +67,10 @@ from megaoke.media.video import create_video_worker
 from megaoke.media.capabilities import video_available
 from megaoke.media.audio import MP3Player, MidiPlayerThread, MidiSFXPlayer, SFXPlayer
 from megaoke.ui.dialogs import (
-    AddSongDialog, BatchImportDialog, EditSongDialog, RemoteControlWindow, SettingsDialog,
-    SkipSongDialog, SongMenuDialog,
+    AddSongDialog, BatchImportDialog, DuplicateQueueDialog, EditSongDialog,
+    RemoteControlWindow, SettingsDialog, SkipSongDialog, SongMenuDialog,
 )
+from megaoke.ui.overlay_manager import SecondaryWindowManager
 from megaoke.ui.painter import VanbascoPainter
 from typing import Dict, List, Optional
 from megaoke.ui.setup_screen import install_setup_screen
@@ -82,7 +83,7 @@ from megaoke.ui.dialogs import ActivationDialog
 from megaoke.services.remote.server import RemoteThread
 
 # --- NEW IMPORTS FOR REMOTE UPGRADE ---
-from megaoke.karaoke.queue import QueueManager, QueueEntry
+from megaoke.karaoke.queue import QueueManager, QueueEntry, load_queue_safe, save_queue_atomic
 from megaoke.services.remote.actions import default_registry as remote_action_registry
 from megaoke.services.remote import actions as remote_actions
 from megaoke.karaoke.lyrics_sync import LyricsSyncManager
@@ -110,7 +111,7 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-from PyQt5.QtCore import QThread, pyqtSignal, QMutex, QWaitCondition, Qt, QUrl, QTimer, QEvent
+from PyQt5.QtCore import QThread, pyqtSignal, QMutex, QWaitCondition, Qt, QUrl, QTimer, QEvent, QRect
 from PyQt5.QtGui import QImage, QPixmap, QPainter, QFont, QFontMetrics, QColor, QIcon, QKeyEvent, QResizeEvent, QKeySequence, QPalette
 from PyQt5.QtWidgets import QApplication, QSplashScreen, QStyle, QWidget, QStackedLayout, QSizePolicy, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QDialog, QProgressDialog, QMessageBox, QInputDialog, QShortcut, QComboBox, QLineEdit
 
@@ -677,7 +678,9 @@ class KaraokeApp(QWidget):
         {"id": "key_bgv_cycle", "label": "Background Video Change", "default": "F7"},
         {"id": "key_smart_link", "label": "Toggle Smart Link / Remote Server", "default": "Ctrl+I"},
         {"id": "key_mute", "label": "Mute / Unmute Audio Volume", "default": "M"},
-        {"id": "key_first_res", "label": "1st Reservation (Priority)", "default": "Tab"},
+        {"id": "key_next", "label": "Next / Play Queued Song", "default": "N"},
+        {"id": "key_first_res", "label": "1st Reservation (Priority)", "default": "Shift+Return"},
+        {"id": "key_queue", "label": "Toggle Queue (Up next)", "default": "Tab"},
         {"id": "key_fullscreen", "label": "Toggle Fullscreen", "default": "F11"},
     ]
 
@@ -1009,6 +1012,9 @@ class KaraokeApp(QWidget):
         self.painter.setup_requested.disconnect()
         self.painter.setup_requested.connect(self._mouse_open_settings)
 
+        self._init_overlay_manager()
+        self._restore_persisted_queue()
+
         # --- REMOTE UPGRADE: ACTION REGISTRY WIRING ---
         remote_action_registry.register_handler(remote_actions.ACTION_VOL_UP, lambda app, p: app.on_volume_up())
         remote_action_registry.register_handler(remote_actions.ACTION_VOL_DOWN, lambda app, p: app.on_volume_down())
@@ -1060,6 +1066,7 @@ class KaraokeApp(QWidget):
 
         def _clear_queue(app):
             while not app.song_queue.is_empty(): app.song_queue.pop_next()
+            app._persist_queue()
             app.update_queue_ui()
             app.broadcast_remote_state()
 
@@ -1192,9 +1199,14 @@ class KaraokeApp(QWidget):
 
         queue_code = str(song.get('code', code_str))
 
+        if hasattr(self, '_confirm_duplicate_queue') and not self._confirm_duplicate_queue(queue_code, song):
+            return
+
         _before = self._queue_entry_ids()
         self.song_queue.add(queue_code)
         self._tag_new_queue_entry(_before)
+        if hasattr(self, '_persist_queue'):
+            self._persist_queue()
         self.update_queue_ui()
         self.broadcast_remote_state()
 
@@ -1967,10 +1979,16 @@ class KaraokeApp(QWidget):
             'song_menu_font_string': "Arial,14,-1,5,50,0,0,0,0,0",
             'startup_behavior': 'Maximized',
             'startup_sound_enabled': True,
+            'intro_volume': 100,
+            'score_volume': 100,
+            'key_queue': 'Tab',
+            'key_next': 'N',
+            'key_first_res': 'Shift+Return',
             'song_outline_color': '#000000', 'song_code_outline_color': '#000000',
             'song_title_outline_color': '#000000', 'queue_list_outline_color': '#000000',
             'current_title_outline_color': '#000000',
             'current_playback_outline_color': '#000000', 'queue_display_limit': 8,
+            'overlay_auto_dismiss_sec': 7,
             'idle_glow_enabled': False, 'show_reservation_queue': True,
             'bg_display_mode': 'Fill', 'bg_video_continuous_play': True,
             'idle_select_style': 'Default',
@@ -2588,6 +2606,10 @@ class KaraokeApp(QWidget):
         if getattr(self, '_closing', False):
             return
         self._closing = True
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.shutdown()
+        if hasattr(self, '_persist_queue'):
+            self._persist_queue()
         self._keyboard_hold = None
         self.painter.skip_hold_remaining = 0
         self.setEnabled(False)
@@ -3205,7 +3227,21 @@ class KaraokeApp(QWidget):
             return existing
         dialog = ShortcutGuideDialog.show_guide(self, self.KEY_BINDING_ACTIONS, self.key_bindings)
         self._shortcut_guide = dialog
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.register(
+                "help",
+                is_open=lambda d=dialog: bool(d is not None and d.isVisible()),
+                close_fn=lambda d=dialog: d.reject(),
+                widget=dialog,
+                auto_dismiss=True,
+                close_on_transition=True,
+                click_outside_dismiss=True,
+            )
+            self.overlay_manager.notify_opened("help", animated=True)
         def dismissed(_result):
+            if hasattr(self, 'overlay_manager'):
+                self.overlay_manager.unregister("help")
+                self.overlay_manager.restore_main_focus()
             if not self.settings.get('welcome_guide_seen', False):
                 self.settings['welcome_guide_seen'] = True
                 self.save_config()
@@ -3224,8 +3260,25 @@ class KaraokeApp(QWidget):
 
         self.settings['midi_transpose'] = self.current_transpose
         dialog = SettingsDialog(self, self.settings)
+        self._active_settings_dialog = dialog
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.register(
+                "settings_dialog",
+                is_open=lambda d=dialog: bool(d is not None and d.isVisible()),
+                close_fn=lambda d=dialog: d.reject(),
+                widget=dialog,
+                auto_dismiss=True,
+                close_on_transition=True,
+                click_outside_dismiss=True,
+            )
+            self.overlay_manager.notify_opened("settings_dialog", animated=True)
 
-        if dialog.exec_() == QDialog.Accepted:
+        accepted = (dialog.exec_() == QDialog.Accepted)
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.unregister("settings_dialog")
+            self.overlay_manager.restore_main_focus()
+        self._active_settings_dialog = None
+        if accepted:
             new_settings = dialog.get_settings()
             for k, v in new_settings.items(): self.settings[k] = v
 
@@ -3390,6 +3443,10 @@ class KaraokeApp(QWidget):
         # rebind made in the Key Shortcuts dialog takes effect immediately
         # — no restart required.
         self.load_key_bindings()
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.set_auto_dismiss_seconds(
+                self.settings.get('overlay_auto_dismiss_sec', 7)
+            )
 
         # Dot-matrix marquee (Projector Remote) — Display > Marquee settings
         if getattr(self, 'remote_window', None):
@@ -3992,6 +4049,9 @@ class KaraokeApp(QWidget):
             self.log_to_status("MEGMID/MEGVOL loaded. Now load MEGIDX.")
         else:
             self.log_to_status("Load MEGIDX and MEGMID/MEGVOL files to start.")
+
+        if has_songs and not self.song_queue.is_empty():
+            self.update_queue_ui()
 
     def on_open_song_menu(self):
         if not self.song_database:
@@ -4631,42 +4691,67 @@ class KaraokeApp(QWidget):
         self.sync_search_ui()
 
     def _mouse_open_search(self):
-        self.mouse_controls.panel.hide()
-        if self.setup_screen.is_visible():
-            self.setup_screen.hide()
-            self._setup_navigation_pending = True
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.dismiss("queue", animated=False, restore_focus=False)
+            if self.setup_screen.is_visible():
+                self.overlay_manager.dismiss("setup", animated=False, restore_focus=False)
+                self._setup_navigation_pending = True
+        else:
+            self.mouse_controls.panel.hide()
+            if self.setup_screen.is_visible():
+                self.setup_screen.hide()
+                self._setup_navigation_pending = True
         self.toggle_search()
         self.setFocus()
 
     def _mouse_open_settings(self):
         if self.setup_screen.is_visible():
             self.setup_screen._do_exit()
+            if hasattr(self, 'overlay_manager'):
+                self.overlay_manager.unregister("setup")
+                self.overlay_manager.restore_main_focus()
             return
         if self._fkeys_locked() or self._on_voucher_screen():
             if not self._ask_setup_password():
                 return
-        self.mouse_controls.panel.hide()
-        if self.search_active:
-            self.toggle_search()
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.dismiss("queue", animated=False, restore_focus=False)
+            if self.search_active:
+                self.overlay_manager.dismiss("search", animated=False, restore_focus=False)
+        else:
+            self.mouse_controls.panel.hide()
+            if self.search_active:
+                self.toggle_search()
         # Moving between panels keeps the draft; switching never applies it.
         if not getattr(self, '_setup_navigation_pending', False):
             self.setup_screen.load_settings(self.settings)
         self._setup_navigation_pending = False
+        self.setup_screen.set_opacity(0.0)
         self.setup_screen.show()
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.notify_opened("setup", animated=True)
         self.setFocus()
 
     def _mouse_open_queue(self):
-        if self.setup_screen.is_visible():
-            self.setup_screen.hide()
-            self._setup_navigation_pending = True
-        if self.search_active:
-            self.toggle_search()
+        if hasattr(self, 'overlay_manager'):
+            if self.setup_screen.is_visible():
+                self.overlay_manager.dismiss("setup", animated=False, restore_focus=False)
+                self._setup_navigation_pending = True
+            if self.search_active:
+                self.overlay_manager.dismiss("search", animated=False, restore_focus=False)
+        else:
+            if self.setup_screen.is_visible():
+                self.setup_screen.hide()
+                self._setup_navigation_pending = True
+            if self.search_active:
+                self.toggle_search()
 
     def _refresh_mouse_playback(self):
         self.mouse_controls.set_playback(
             bool(self.current_song_code_playing), self.is_paused,
             self.play_btn.isEnabled() and self.next_btn.isEnabled(),
-            skip_allowed=not self._manual_skip_blocked())
+            skip_allowed=not self._manual_skip_blocked(),
+            has_queue=not self.song_queue.is_empty())
 
     def _manual_skip_blocked(self):
         """Let the last ten seconds and natural queue handoff finish once."""
@@ -4696,13 +4781,9 @@ class KaraokeApp(QWidget):
     def toggle_search(self):
         self.painter.overlay_renderer.hide_touch_popup()
         if self.search_active:
-            self.search_active = False
-            self.search_input_buffer = ""
-            self.search_selection_index = 0
-            # Return to SELECT so new song screen waits its full delay again
-            self.painter.idle_mode = 'SELECT'
-            self.idle_cycle_timer.stop()
-            self.idle_cycle_timer.start()
+            self._close_search_immediate()
+            if hasattr(self, 'overlay_manager'):
+                self.overlay_manager.restore_main_focus()
         else:
             self.search_active = True
             # Dismiss new song screen immediately when search opens
@@ -4714,6 +4795,10 @@ class KaraokeApp(QWidget):
             self.search_input_buffer = ""
             self.search_selection_index = 0
             self.update_search_results()
+            self.sync_search_ui()
+            if hasattr(self, 'overlay_manager'):
+                self.overlay_manager.notify_opened("search", animated=True)
+            return
 
         self.sync_search_ui()
 
@@ -4887,6 +4972,7 @@ class KaraokeApp(QWidget):
 
         if mode_name == "SHUFFLE" and len(self.song_queue) > 1:
             self.song_queue.shuffle()
+            self._persist_queue()
             self.update_queue_ui()
             self.log_to_status("Queue Shuffled.")
         else:
@@ -4992,10 +5078,15 @@ class KaraokeApp(QWidget):
         # not the padded display string, so BGV lookup and ranking stay clean.
         queue_code = str(song.get('code', code_str))
 
+        if hasattr(self, '_confirm_duplicate_queue') and not self._confirm_duplicate_queue(queue_code, song):
+            return
+
         # --- REMOTE UPGRADE: USE QUEUE MANAGER ---
         _before = self._queue_entry_ids()
         self.song_queue.add_priority(queue_code)
         self._tag_new_queue_entry(_before)
+        if hasattr(self, '_persist_queue'):
+            self._persist_queue()
         self.update_queue_ui()
         self.broadcast_remote_state()
         # -----------------------------------------
@@ -5095,6 +5186,8 @@ class KaraokeApp(QWidget):
     def play_song_by_code(self, code_str: str, _spend_credit: bool = True, _ticket_id=None):
         if getattr(self, '_closing', False):
             return
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.dismiss_all_on_transition()
         self._abort_voucher_entry()
         if self.music_box_active:
             self.stop_music_box()
@@ -6161,6 +6254,10 @@ class KaraokeApp(QWidget):
             self._keyboard_hold = None
         self._space_consumed = False
 
+    def focusNextPrevChild(self, next_child: bool) -> bool:
+        # Keep Tab available for toggling the Queue overlay instead of focus-cycling.
+        return False
+
     def keyPressEvent(self, event: QKeyEvent):
         key = event.key()
         text = event.text()
@@ -6409,6 +6506,17 @@ class KaraokeApp(QWidget):
             self.toggle_playback_mode()
             return
 
+        if self.event_matches_key_binding(event, "key_queue") or (
+            key == Qt.Key_Tab and event.modifiers() == Qt.NoModifier
+        ):
+            if hasattr(self, 'mouse_controls'):
+                self.mouse_controls._toggle_queue()
+            return
+
+        if self.event_matches_key_binding(event, "key_next"):
+            self.request_manual_next()
+            return
+
         if self.event_matches_key_binding(event, "key_first_res"):
             if is_playback:
                 self.reserve_song_first(self.playback_song_code_input)
@@ -6519,6 +6627,159 @@ class KaraokeApp(QWidget):
 
         # --- REMOTE UPGRADE: QUEUE UI FIX ---
 
+    @staticmethod
+    def _resolve_midi_output_names(output_name: str, output_name_2: str, dual_mode: bool):
+        """Fall back to an OS MIDI port (e.g. Microsoft GS Wavetable Synth) when
+        BASSMIDI is selected but no valid SoundFont (.sf2/.sf3) is loaded."""
+        if not (isinstance(output_name, str) and "BASSMIDI" in output_name):
+            return output_name, output_name_2, dual_mode
+        try:
+            from megaoke.media.bassmidi import bassmidi_driver
+            from megaoke.media.audio import get_output_names
+            sf_path = ""
+            if hasattr(bassmidi_driver, "get_config"):
+                sf_path = str(bassmidi_driver.get_config().get("soundfont", "") or "")
+            sf_ready = bool(getattr(bassmidi_driver, "_sfhandle", 0)) or (
+                bool(sf_path) and os.path.isfile(sf_path)
+            )
+            if not sf_ready:
+                for port in get_output_names():
+                    if "BASSMIDI" not in port:
+                        return port, port, False
+        except Exception:
+            pass
+        return output_name, output_name_2, dual_mode
+
+    def _init_overlay_manager(self):
+        self.overlay_manager = SecondaryWindowManager(
+            self, auto_dismiss_sec=self.settings.get('overlay_auto_dismiss_sec', 7)
+        )
+        self.overlay_manager.install()
+        self.overlay_manager.register(
+            "queue",
+            is_open=lambda: bool(self.mouse_controls.panel.isVisible()),
+            close_fn=lambda: self.mouse_controls.panel.hide(),
+            widget=self.mouse_controls.panel,
+            toggle_rect_fn=lambda: self._widget_global_rect(self.mouse_controls),
+            auto_dismiss=True,
+            close_on_transition=True,
+            click_outside_dismiss=True,
+        )
+        self.overlay_manager.register(
+            "search",
+            is_open=lambda: bool(self.search_active),
+            close_fn=self._close_search_immediate,
+            rect_fn=self.painter.search_panel_global_rect,
+            toggle_rect_fn=lambda: self._widget_global_rect(self.mouse_controls),
+            set_opacity_fn=self.painter.set_search_opacity,
+            auto_dismiss=True,
+            close_on_transition=True,
+            click_outside_dismiss=True,
+        )
+        self.overlay_manager.register(
+            "setup",
+            is_open=lambda: bool(self.setup_screen.is_visible()),
+            close_fn=self._close_setup_immediate,
+            rect_fn=self.setup_screen.panel_global_rect,
+            toggle_rect_fn=lambda: self._widget_global_rect(self.mouse_controls),
+            set_opacity_fn=self.setup_screen.set_opacity,
+            auto_dismiss=True,
+            close_on_transition=True,
+            click_outside_dismiss=True,
+        )
+        self.mouse_controls.queue_opened.connect(
+            lambda: self.overlay_manager.notify_opened("queue", animated=True)
+        )
+        self.mouse_controls.queue_closing.connect(
+            lambda: self.overlay_manager.dismiss("queue", animated=True, restore_focus=True)
+        )
+
+    @staticmethod
+    def _widget_global_rect(widget):
+        if widget is None or not widget.isVisible():
+            return None
+        r = widget.rect()
+        return QRect(widget.mapToGlobal(r.topLeft()), r.size())
+
+    def _close_search_immediate(self):
+        self.painter.overlay_renderer.hide_touch_popup()
+        if self.search_active:
+            self.search_active = False
+            self.search_input_buffer = ""
+            self.search_selection_index = 0
+            self.painter.idle_mode = 'SELECT'
+            self.idle_cycle_timer.stop()
+            self.idle_cycle_timer.start()
+            self.sync_search_ui()
+        self.painter.set_search_opacity(1.0)
+
+    def _close_setup_immediate(self):
+        if self.setup_screen.is_visible():
+            self.setup_screen.hide()
+        self.setup_screen.set_opacity(1.0)
+
+    def _persist_queue(self):
+        if getattr(self, '_queue_persistence_disabled', False):
+            return
+        save_queue_atomic(
+            self.song_queue,
+            current_song_code=getattr(self, 'current_song_code_playing', ''),
+        )
+
+    def _restore_persisted_queue(self):
+        if getattr(self, '_queue_persistence_disabled', False):
+            return
+        load_queue_safe(self.song_queue)
+        if not self.song_queue.is_empty():
+            self.update_queue_ui()
+
+    def _find_duplicate_in_queue(self, queue_code: str, song: Optional[dict]):
+        norm_code = str(queue_code or "").lstrip("0") or str(queue_code or "")
+        norm_title = str((song or {}).get('name', '') or '').strip().lower()
+        norm_artist = str((song or {}).get('artistName', '') or '').strip().lower()
+        for idx, entry in enumerate(self.song_queue.entries(), 1):
+            e_code = str(entry.code or "").lstrip("0") or str(entry.code or "")
+            if e_code == norm_code:
+                return idx, entry
+            if norm_title and norm_artist:
+                existing = self.find_song_by_code(entry.code)
+                if existing:
+                    ex_title = str(existing.get('name', '') or '').strip().lower()
+                    ex_artist = str(existing.get('artistName', '') or '').strip().lower()
+                    if ex_title == norm_title and ex_artist == norm_artist:
+                        return idx, entry
+        return None
+
+    def _confirm_duplicate_queue(self, queue_code: str, song: Optional[dict]) -> bool:
+        dup = self._find_duplicate_in_queue(queue_code, song)
+        if dup is None:
+            return True
+        pos, _entry = dup
+        title = (song or {}).get('name', '') or queue_code
+        artist = (song or {}).get('artistName', '') or ''
+        label = f"{title} - {artist}" if artist else title
+        dlg = DuplicateQueueDialog(
+            label,
+            code_str=str(queue_code).zfill(6),
+            position_text=f"Position #{pos}",
+            parent=self._skip_confirm_parent(),
+        )
+        return self._exec_modal_with_fade(dlg)
+
+    def _exec_modal_with_fade(self, dialog: QDialog) -> bool:
+        from PyQt5.QtCore import QPropertyAnimation, QEasingCurve
+        dialog.setWindowOpacity(0.0)
+        anim = QPropertyAnimation(dialog, b"windowOpacity", dialog)
+        anim.setDuration(150)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+        QTimer.singleShot(0, anim.start)
+        accepted = (dialog.exec_() == QDialog.Accepted)
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.restore_main_focus()
+        return accepted
+
     def update_queue_ui(self):
         total = len(self.song_queue)
         display_limit = int(self.settings.get('queue_display_limit', 8))
@@ -6530,11 +6791,15 @@ class KaraokeApp(QWidget):
             start_index = max(0, min(start_index, total - display_limit))
             if start_index < 0: start_index = 0
 
-        end_index = min(start_index + display_limit, total)
+        end_index = min(start_index + max(display_limit, 24), total)
         all_entries = self.song_queue.entries()
         display_queue_entries = all_entries[start_index: end_index]
-        # Painter expects strings, so extract .code
+        # Painter expects strings, so extract .code (and titles for swap-fade)
         display_queue = [entry.code for entry in display_queue_entries]
+        display_titles = []
+        for entry in display_queue_entries:
+            s = self.find_song_by_code(entry.code)
+            display_titles.append(s.get('name', '') if s else '')
 
         visual_selected_index = -1
         if self.queue_selection_index != -1:
@@ -6552,7 +6817,8 @@ class KaraokeApp(QWidget):
                 info_text = f"[{self.queue_selection_index + 1}/{total}] Unknown Song"
 
         self.painter.set_queue(display_queue, total, visual_selected_index,
-                               info_text, next_index=0 if start_index == 0 and total else -1)
+                               info_text, next_index=0 if start_index == 0 and total else -1,
+                               titles=display_titles)
         if hasattr(self, 'mouse_controls'):
             songs = []
             for entry in all_entries:
@@ -6569,6 +6835,8 @@ class KaraokeApp(QWidget):
         if self.song_queue.reorder(slot_ids):
             self.queue_selection_index = next((i for i, entry in enumerate(self.song_queue.entries())
                                                if entry.slot_id == selected), -1)
+            if hasattr(self, '_persist_queue'):
+                self._persist_queue()
             self.broadcast_remote_state()
         # A stale drop can race a naturally advancing song; redraw the real queue.
         self.update_queue_ui()
@@ -6625,6 +6893,8 @@ class KaraokeApp(QWidget):
             else:
                 self.queue_selection_timer.start(7000)
 
+            if hasattr(self, '_persist_queue'):
+                self._persist_queue()
             self.update_queue_ui()
             self.broadcast_remote_state()
 
@@ -6654,6 +6924,8 @@ class KaraokeApp(QWidget):
         if not upcoming or upcoming == 'None':
             upcoming = 'Nothing queued'
         dialog = SkipSongDialog(playing, upcoming, self._skip_confirm_parent())
+        if hasattr(self, '_exec_modal_with_fade'):
+            return self._exec_modal_with_fade(dialog)
         return dialog.exec_() == QDialog.Accepted
 
     def _confirm_play_song(self, code_str):
@@ -6670,6 +6942,8 @@ class KaraokeApp(QWidget):
         else:
             chosen = code
         dialog = SkipSongDialog(playing, chosen, self._skip_confirm_parent())
+        if hasattr(self, '_exec_modal_with_fade'):
+            return self._exec_modal_with_fade(dialog)
         return dialog.exec_() == QDialog.Accepted
 
     def request_play_song(self, code_str):
@@ -6698,6 +6972,8 @@ class KaraokeApp(QWidget):
     def on_next_song(self):
         if getattr(self, '_closing', False):
             return
+        if hasattr(self, 'overlay_manager'):
+            self.overlay_manager.dismiss_all_on_transition()
         # Guard against re-entrant advances. There's a window — up to ~1.5s
         # with MIDI fadeout on — between a Next press and the next song
         # actually starting, during which the Next button is still
@@ -6796,6 +7072,7 @@ class KaraokeApp(QWidget):
         if not self.song_queue.is_empty():
             entry = self.song_queue.pop_next()
             code = entry.code
+            self._persist_queue()
             self.update_queue_ui()
             self.broadcast_remote_state()
             self.log_to_status(f"Playing next: {code}")
@@ -6942,6 +7219,9 @@ class KaraokeApp(QWidget):
         output_name = self.settings.get('midi_device', 'Default')
         output_name_2 = self.settings.get('midi_device_2', 'Default')
         dual_mode = bool(self.settings.get('dual_midi_port', False))
+        output_name, output_name_2, dual_mode = self._resolve_midi_output_names(
+            output_name, output_name_2, dual_mode
+        )
         mel_ch = int(self.settings.get('melody_channel', 0))
         log_midi_device(f"Using MIDI device: '{output_name}'" + (
             f" + '{output_name_2}' (dual)" if dual_mode else ""))
@@ -8341,15 +8621,17 @@ class KaraokeApp(QWidget):
         if target:
             self.log_to_status(f"Playing Intro: {target}")
             log_intro(f"Playing intro: {target}")
+            intro_pct = max(0, min(100, int(self.settings.get('intro_volume', 100))))
+            intro_vol = int(round(self.current_master_vol * (intro_pct / 100.0)))
             if target.lower().endswith(('.mid', '.midi')):
                 # Use dedicated MidiSFXPlayer — does NOT touch self.player_thread
                 output_name = self.settings.get('midi_device', 'Default')
                 self.midi_sfx.play(target, output_name=output_name,
-                                   volume=self.current_master_vol)
+                                   volume=intro_vol)
             else:
                 self.intro_player = MP3Player()
                 self.intro_player.load(target)
-                self.intro_player.setVolume(self.current_master_vol)
+                self.intro_player.setVolume(intro_vol)
                 if hasattr(self.intro_player, 'set_channel_mode'):
                     self.intro_player.set_channel_mode("STEREO")
                 self.intro_player.play()
@@ -8456,6 +8738,9 @@ class KaraokeApp(QWidget):
                             p.lower().endswith('.mp3') and os.path.exists(p)),
                            None)
 
+            score_pct = max(0, min(100, int(self.settings.get('score_volume', 100))))
+            score_vol = int(round(self.current_master_vol * (score_pct / 100.0)))
+
             if sfx_mid:
                 output_name = self.settings.get('midi_device', 'Default')
                 log_scoresound(
@@ -8466,7 +8751,7 @@ class KaraokeApp(QWidget):
                 self.midi_sfx.play(
                     sfx_mid,
                     output_name=output_name,
-                    volume=self.current_master_vol,
+                    volume=score_vol,
                     on_finished=self.finish_scoring,
                     gs_reset_after=True,
                 )
@@ -8479,6 +8764,7 @@ class KaraokeApp(QWidget):
                     pass
                 self.sfx_player.player.mediaStatusChanged.connect(
                     self.on_score_sound_finished)
+                self.sfx_player.setVolume(score_vol)
                 if hasattr(self.sfx_player, 'set_channel_mode'):
                     self.sfx_player.set_channel_mode("STEREO")
                 self.sfx_player.play(sfx_mp3)
@@ -8680,6 +8966,7 @@ class KaraokeApp(QWidget):
             slot_id = int(payload)
             removed_entry = self.song_queue.remove_by_slot_id(slot_id)
             if removed_entry:
+                self._persist_queue()
                 self.update_queue_ui()
                 self.broadcast_remote_state()
                 self.log_to_status(f"Remote removed reservation: {removed_entry.code}")
@@ -8693,6 +8980,7 @@ class KaraokeApp(QWidget):
         for i, entry in enumerate(entries):
             if str(entry.code) == code_str:
                 if self.song_queue.remove_by_index(i):
+                    self._persist_queue()
                     self.update_queue_ui()
                     self.broadcast_remote_state()
                     self.log_to_status(f"Remote removed reservation by code: {code_str}")

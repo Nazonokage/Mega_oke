@@ -26,7 +26,7 @@ Signals (QObject)
 """
 
 from megaoke.ui.panel_theme import PANEL_BACKGROUND, PANEL_TEXT, PLAYBACK_PANEL_HEIGHT
-from PyQt5.QtCore import QObject, QPointF, QRectF, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import QObject, QPointF, QRect, QRectF, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import (
     QBrush, QColor, QFont, QFontDatabase, QFontMetrics, QKeyEvent, QPainter, QPainterPath, QPen,
 )
@@ -398,6 +398,8 @@ class SetupScreen(QObject):
         self._footer_adv_r     = QRectF()
         self._footer_apply_r   = QRectF()
         self._footer_discard_r = QRectF()
+        self._outer_rect       = QRectF()
+        self._opacity          = 1.0
 
         # Blink for focused row
         self._blink_on    = True
@@ -409,6 +411,18 @@ class SetupScreen(QObject):
 
     def set_main_window(self, win):
         self._main_window = win
+
+    def set_opacity(self, alpha: float):
+        self._opacity = max(0.0, min(1.0, float(alpha)))
+        if self._host is not None:
+            self._host.update()
+
+    def panel_global_rect(self):
+        if not self._visible or self._host is None or self._outer_rect.isEmpty():
+            return None
+        r = self._outer_rect.toRect()
+        top_left = self._host.mapToGlobal(r.topLeft())
+        return QRect(top_left, r.size())
 
     def set_midi_names(self, names: list):
         self._midi_names = list(names)
@@ -734,6 +748,7 @@ class SetupScreen(QObject):
             return
 
         painter.save()
+        painter.setOpacity(self._opacity)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
 
@@ -1053,6 +1068,7 @@ class SetupScreen(QObject):
         # Draw a simple settings gear circle as accent dot
         gear_col = _ACCENT_A
         painter.save()
+        painter.setOpacity(self._opacity)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setBrush(QBrush(QColor(gear_col.red(), gear_col.green(), gear_col.blue(), 30)))
         painter.setPen(QPen(gear_col, 1.5))

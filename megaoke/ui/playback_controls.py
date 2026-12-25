@@ -75,6 +75,8 @@ class PlaybackControls(QWidget):
     search_requested = pyqtSignal()
     settings_requested = pyqtSignal()
     queue_opening = pyqtSignal()
+    queue_opened = pyqtSignal()
+    queue_closing = pyqtSignal()
     pause_requested = pyqtSignal()
     next_requested = pyqtSignal()
     queue_reordered = pyqtSignal(object)
@@ -138,7 +140,8 @@ class PlaybackControls(QWidget):
         heading = QHBoxLayout()
         heading.addWidget(QLabel('Upcoming songs',self.panel),1)
         close = QPushButton('Close · Esc',self.panel)
-        close.clicked.connect(self.panel.reject)
+        close.clicked.connect(self._close_queue)
+        self.panel.rejected.connect(self._on_panel_rejected)
         heading.addWidget(close)
         panel_layout.addLayout(heading)
         self.queue_notice = QLabel(self.panel)
@@ -189,7 +192,7 @@ class PlaybackControls(QWidget):
         panel_layout.addLayout(edit)
         actions = QHBoxLayout()
         self.pause = QPushButton('Pause', self.panel)
-        self.next = QPushButton('Skip', self.panel)
+        self.next = QPushButton('Play next (N)', self.panel)
         for button in (self.pause,self.next):
             button.setMinimumHeight(42)
             button.setAutoRepeat(False)
@@ -217,9 +220,19 @@ class PlaybackControls(QWidget):
         self.notice.setGeometry(notice_x, 8, notice_width, 32)
         self.notice.raise_()
 
+    def _close_queue(self):
+        if self.receivers(self.queue_closing) > 0:
+            self.queue_closing.emit()
+        else:
+            self.panel.hide()
+
+    def _on_panel_rejected(self):
+        if self.receivers(self.queue_closing) > 0:
+            self.queue_closing.emit()
+
     def _toggle_queue(self):
         if self.panel.isVisible():
-            self.panel.hide()
+            self._close_queue()
             return
         self.queue_opening.emit()
         parent = self.parentWidget()
@@ -228,9 +241,11 @@ class PlaybackControls(QWidget):
         height = min(560,max(180,int(parent.height()*.50)))
         self.panel.resize(width,height)
         self.panel.move(origin.x()+parent.width()-width-16,origin.y()+int(parent.height()*.10))
+        self.panel.setWindowOpacity(0.0 if self.receivers(self.queue_opened) > 0 else 1.0)
         self.panel.show()
         self.panel.raise_()
         self.panel.activateWindow()
+        self.queue_opened.emit()
 
     def set_queue(self,songs,slot_ids=None):
         self._queue_revision += 1
@@ -309,14 +324,18 @@ class PlaybackControls(QWidget):
             self.notice.raise_()
         self.notice_timer.start(4000)
 
-    def set_playback(self, playing, paused, allowed=True, skip_allowed=True):
+    def set_playback(self, playing, paused, allowed=True, skip_allowed=True, has_queue=False):
         self.pause.setText('Play' if paused else 'Pause')
-        enabled = bool(playing and allowed)
-        for button in (self.pause,self.next):
-            button.setEnabled(enabled)
-        self.next.setEnabled(enabled and skip_allowed and time.monotonic() >= self._next_ready_at)
-        self.next.setToolTip('Stop the current song and play the next song' if skip_allowed else
-                             'Song finishing — Skip is disabled during the final 10 seconds')
+        pause_enabled = bool(playing and allowed)
+        self.pause.setEnabled(pause_enabled)
+        can_next = bool((playing or has_queue) and allowed and skip_allowed and time.monotonic() >= self._next_ready_at)
+        self.next.setText('Skip (N)' if playing else 'Play next (N)')
+        self.next.setEnabled(can_next)
+        self.next.setToolTip(
+            ('Stop the current song and play the next song' if playing else 'Play the next song in the queue')
+            if skip_allowed else
+            'Song finishing — Skip is disabled during the final 10 seconds'
+        )
 
     def _request_next(self):
         if time.monotonic() < self._next_ready_at:

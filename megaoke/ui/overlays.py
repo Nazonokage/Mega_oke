@@ -1877,6 +1877,10 @@ class OverlayRenderer:
                                       mode,
                                       fonts,
                                       getattr(self.pr, "overlay_scale", 1.0))
+        scale = getattr(self.pr, "overlay_scale", 1.0)
+        margin_x = 46.0
+        box_h = ((h * PLAYBACK_PANEL_HEIGHT) if playing else (h - h * 0.12 - h * 0.04))
+        self._last_search_rect = QRectF(margin_x, h * 0.10, max(320.0 * scale, w - margin_x * 2), box_h)
         # Draw touch popup on top if active — use style-appropriate renderer
         if self._touch_popup_active and self._touch_popup_song:
             renderer = self._renderer()
@@ -1904,6 +1908,7 @@ class OverlayRenderer:
         self._touch_popup_active = False
         self._touch_popup_song   = None
         self._touch_btn_rects    = {}
+        self._last_search_rect   = QRectF()
         self.pr.update()
 
     @property

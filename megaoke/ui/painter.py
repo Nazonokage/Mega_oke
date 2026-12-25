@@ -2,7 +2,10 @@ from megaoke.ui.panel_theme import PANEL_BACKGROUND, PLAYBACK_PANEL_HEIGHT
 from megaoke.ui import painter_4lines as ui_painter_4lines
 from megaoke.core import romanizer
 from megaoke.ui import scoring as _scoring_module
-from PyQt5.QtCore import QPointF, QRectF, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import (
+    QAbstractAnimation, QEasingCurve, QPointF, QRect, QRectF, QTimer,
+    QVariantAnimation, Qt, pyqtSignal,
+)
 from PyQt5.QtGui import (
     QBrush, QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPixmap,
 )
@@ -122,6 +125,7 @@ class VanbascoPainter(QWidget):
 
         # Search Overlay State
         self.search_active = False
+        self._search_opacity = 1.0
         self.search_mode = 'IDLE_LARGE' # 'IDLE_LARGE' or 'PLAYING_SMALL'
         self.search_data = {
             'input': '',
@@ -134,10 +138,23 @@ class VanbascoPainter(QWidget):
             'total': 0
         }
 
+        # Queue swap-fade state (toggles 6-digit code <-> 6-char title preview)
+        self.reservation_titles: List[str] = []
+        self._queue_swap_show_title = False
+        self._queue_swap_alpha = 1.0
+        self._queue_swap_anim = None
+        self._queue_swap_hold_timer = QTimer(self)
+        self._queue_swap_hold_timer.setInterval(3500)
+        self._queue_swap_hold_timer.timeout.connect(self._start_queue_swap_fade)
+
         # Info Status Display Playing Next
         self.info_mode_show_playing = True # True = Playing, False = Next
         self.info_text_playing = ""
         self.info_text_next = ""
+        self._playing_info_displayed = ""
+        self._playing_info_target = ""
+        self._playing_info_alpha = 1.0
+        self._playing_info_anim = None
         self.info_playing_color = QColor("#00ff00")
         self.info_next_color = QColor("#ffff00")
         self.info_timer = QTimer(self)
@@ -1029,12 +1046,92 @@ class VanbascoPainter(QWidget):
                 self.randomize_song_color(avoid_repeat=True)
             self.update()
 
-    def set_queue(self, queue: List[str], total_count: int = None, selected_index: int = -1, selected_info: str = "", next_index: int = 0):
+    def set_search_opacity(self, alpha: float):
+        self._search_opacity = max(0.0, min(1.0, float(alpha)))
+        self.update()
+
+    def search_panel_global_rect(self) -> Optional[QRect]:
+        if not self.search_active:
+            return None
+        r = getattr(self.overlay_renderer, '_last_search_rect', QRectF())
+        if r.isEmpty():
+            return None
+        ir = r.toRect()
+        return QRect(self.mapToGlobal(ir.topLeft()), ir.size())
+
+    @staticmethod
+    def _queue_chip_preview(code: str, title: str) -> str:
+        clean = (title or "").strip()
+        if not clean:
+            return code.zfill(6)
+        return clean[:6]
+
+    def _start_queue_swap_fade(self):
+        if not self.reservation_list or not any((t or "").strip() for t in self.reservation_titles):
+            self._queue_swap_hold_timer.stop()
+            self._queue_swap_show_title = False
+            self._queue_swap_alpha = 1.0
+            return
+        if self._queue_swap_anim is not None:
+            self._queue_swap_anim.stop()
+            self._queue_swap_anim = None
+
+        fade_out = QVariantAnimation(self)
+        fade_out.setDuration(200)
+        fade_out.setStartValue(1.0)
+        fade_out.setEndValue(0.0)
+        fade_out.setEasingCurve(QEasingCurve.InCubic)
+
+        def _on_out_val(val):
+            self._queue_swap_alpha = float(val)
+            self.update()
+
+        def _on_out_done():
+            if self._queue_swap_anim is not fade_out:
+                return
+            self._queue_swap_show_title = not self._queue_swap_show_title
+            fade_in = QVariantAnimation(self)
+            fade_in.setDuration(200)
+            fade_in.setStartValue(0.0)
+            fade_in.setEndValue(1.0)
+            fade_in.setEasingCurve(QEasingCurve.OutCubic)
+
+            def _on_in_val(val):
+                self._queue_swap_alpha = float(val)
+                self.update()
+
+            def _on_in_done():
+                if self._queue_swap_anim is fade_in:
+                    self._queue_swap_anim = None
+                self._queue_swap_alpha = 1.0
+                self.update()
+
+            fade_in.valueChanged.connect(_on_in_val)
+            fade_in.finished.connect(_on_in_done)
+            self._queue_swap_anim = fade_in
+            fade_in.start()
+
+        fade_out.valueChanged.connect(_on_out_val)
+        fade_out.finished.connect(_on_out_done)
+        self._queue_swap_anim = fade_out
+        fade_out.start()
+
+    def set_queue(self, queue: List[str], total_count: int = None, selected_index: int = -1, selected_info: str = "", next_index: int = 0, titles: Optional[List[str]] = None):
         self.reservation_list = list(queue)
+        self.reservation_titles = list(titles) if titles is not None else [""] * len(self.reservation_list)
         self.total_reservations = total_count if total_count is not None else len(queue)
         self.queue_selected_index = selected_index
         self.queue_selected_info = selected_info
         self.next_queue_index = next_index
+        if not self.reservation_list or not any((t or "").strip() for t in self.reservation_titles):
+            self._queue_swap_hold_timer.stop()
+            if self._queue_swap_anim is not None:
+                self._queue_swap_anim.stop()
+                self._queue_swap_anim = None
+            self._queue_swap_show_title = False
+            self._queue_swap_alpha = 1.0
+        elif not self._queue_swap_hold_timer.isActive():
+            self._queue_swap_hold_timer.start()
         self.update()
 
     def set_credit_display(self, visible: bool, balance: int = 0):
@@ -1858,7 +1955,10 @@ class VanbascoPainter(QWidget):
             self._draw_credit_pill(painter, w, h)
         
         if self.search_active:
+            painter.save()
+            painter.setOpacity(getattr(self, '_search_opacity', 1.0))
             self.overlay_renderer.paint_search(painter, w, h)
+            painter.restore()
 
         self.draw_overlay_info(painter)
 
@@ -1923,6 +2023,12 @@ class VanbascoPainter(QWidget):
                 self.search_data["selection"] = row_idx
                 self.search_row_selected.emit(row_idx)
                 or_.show_touch_popup({"code": code, "title": title, "artist": artist})
+            return
+
+        # Case 4: click outside the search panel dismisses search
+        sr = getattr(or_, '_last_search_rect', QRectF())
+        if not sr.isEmpty() and not sr.contains(pt):
+            self.song_action_requested.emit("EXIT_SEARCH", "")
 
     # ── Mouse wheel scroll for the search list ──────────────────────────────
     def handle_search_scroll(self, delta_rows: int):
@@ -2898,6 +3004,7 @@ class VanbascoPainter(QWidget):
             # Actually: draw band starting at band_x_offset — re-implement inline.
             if self.reservation_list:
                 codes    = self.reservation_list
+                titles   = getattr(self, 'reservation_titles', [])
                 sel_idx  = self.queue_selected_index
                 chip_gap = 6.0
                 chip_pad = 14.0
@@ -2905,14 +3012,28 @@ class VanbascoPainter(QWidget):
                 cy       = row_y + (badge_h - band_h) / 2.0
                 cx       = band_x_offset
                 right_lim = w - padding
+                max_rows = 3
+                cur_row  = 1
                 painter.setFont(code_font)
                 text_dy = (band_h + float(cfm.ascent()) - float(cfm.descent())) / 2.0
+                show_title = bool(getattr(self, '_queue_swap_show_title', False))
+                swap_alpha = float(getattr(self, '_queue_swap_alpha', 1.0))
 
                 for idx, code in enumerate(codes):
-                    label  = code.zfill(6)
-                    cw     = float(cfm.horizontalAdvance(label)) + chip_pad * 2
+                    code_label = code.zfill(6)
+                    title_raw = titles[idx] if idx < len(titles) else ""
+                    title_label = self._queue_chip_preview(code_label, title_raw)
+                    label = title_label if (show_title and title_raw.strip()) else code_label
+                    cw = max(
+                        float(cfm.horizontalAdvance(code_label)),
+                        float(cfm.horizontalAdvance(title_label)),
+                    ) + chip_pad * 2
                     if cx + cw > right_lim:
-                        break          # no more room on screen
+                        if cur_row >= max_rows:
+                            break
+                        cur_row += 1
+                        cx = band_x_offset
+                        cy += band_h + 6.0
                     rect   = QRectF(cx, cy, cw, band_h)
                     is_sel = (idx == sel_idx)
 
@@ -2932,11 +3053,14 @@ class VanbascoPainter(QWidget):
                         _glass_chip(rect, chip_rad, (cr, cg, cb), (cr, cg, cb),
                                     tint_a=34, border_a=95)
 
+                    painter.save()
+                    painter.setOpacity(painter.opacity() * swap_alpha)
                     painter.setFont(code_font)
                     painter.setPen(QColor(0, 0, 0, 120))
                     painter.drawText(QPointF(cx + chip_pad, cy + text_dy + 1.0), label)
                     painter.setPen(col)
                     painter.drawText(QPointF(cx + chip_pad, cy + text_dy), label)
+                    painter.restore()
                     if idx == getattr(self, 'next_queue_index', 0):
                         painter.save()
                         painter.setPen(QPen(col, 2.0))
@@ -2945,7 +3069,9 @@ class VanbascoPainter(QWidget):
                         painter.restore()
                     cx += cw + chip_gap
 
-            next_row = row_y + row_h + 6.0
+                next_row = max(row_y + row_h + 6.0, cy + band_h + 6.0)
+            else:
+                next_row = row_y + row_h + 6.0
             # Remember where the reservation-queue row ends so the new idle
             # "Press Next..." hint (Minimal idle style) can sit right below it.
             self._reservation_row_bottom_y = next_row
@@ -2972,30 +3098,17 @@ class VanbascoPainter(QWidget):
             next_row += consumed
 
         # ════════════════════════════════════════════════════════════════════
-        # ROW 4 — Now Playing / Next Song status
+        # ROW 4 — Now Playing status (anchored below queue with smooth fade)
         # ════════════════════════════════════════════════════════════════════
         if self.ui_state == 'PLAYING' and not self.playback_input_code and self.show_playback_info:
-            total_count2 = (self.total_reservations
-                            if self.total_reservations is not None
-                            else len(self.reservation_list))
-            has_queue = (total_count2 > 0)
-            display_text = ""
-            label_color  = self.info_playing_color
-
-            if not has_queue:
-                display_text = f"Playing: {self.info_text_playing}"
-                label_color  = self.info_playing_color
-            else:
-                if self.info_mode_show_playing:
-                    display_text = f"Playing: {self.info_text_playing}"
-                    label_color  = self.info_playing_color
-                else:
-                    display_text = f"Next Song: {self.info_text_next}"
-                    label_color  = self.info_next_color
-
-            if display_text:
-                _icon = "▶ ♪" if self.info_mode_show_playing else "⏭"
-                _info_pill(next_row, display_text, label_color, icon=_icon)
+            playing_str = getattr(self, '_playing_info_displayed', '') or self.info_text_playing
+            if playing_str:
+                display_text = f"Playing: {playing_str}"
+                label_color = self.info_playing_color
+                painter.save()
+                painter.setOpacity(painter.opacity() * float(getattr(self, '_playing_info_alpha', 1.0)))
+                _info_pill(next_row, display_text, label_color, icon="▶ ♪")
+                painter.restore()
                 next_row += float(QFontMetrics(self.queue_font).height()) + 16.0 + 6.0
 
         # ════════════════════════════════════════════════════════════════════
@@ -3188,13 +3301,30 @@ class VanbascoPainter(QWidget):
             q_x += r_width
 
             if self.reservation_list:
+                titles = getattr(self, 'reservation_titles', [])
+                show_title = bool(getattr(self, '_queue_swap_show_title', False))
+                swap_alpha = float(getattr(self, '_queue_swap_alpha', 1.0))
+                row_start_x = q_x
+                cur_row = 1
+                max_rows = 3
+                gap_w = float(fm.horizontalAdvance("   "))
                 for idx, code in enumerate(self.reservation_list):
-                    code_text = code.zfill(6) + "   "
-                    code_width = float(fm.horizontalAdvance(code_text))
+                    code_str = code.zfill(6)
+                    title_raw = titles[idx] if idx < len(titles) else ""
+                    title_str = self._queue_chip_preview(code_str, title_raw)
+                    draw_str = title_str if (show_title and title_raw.strip()) else code_str
+                    item_w = max(float(fm.horizontalAdvance(code_str)), float(fm.horizontalAdvance(title_str)))
+                    code_width = item_w + gap_w
+                    if q_x + item_w > w - padding:
+                        if cur_row >= max_rows:
+                            break
+                        cur_row += 1
+                        q_x = row_start_x
+                        q_y += q_height + 6.0
 
                     if idx == self.queue_selected_index:
                         box_pad = 4
-                        box_rect = QRectF(q_x - box_pad, q_y, code_width - (float(fm.horizontalAdvance("   "))) + (box_pad * 2), q_height + box_pad)
+                        box_rect = QRectF(q_x - box_pad, q_y, item_w + (box_pad * 2), q_height + box_pad)
                         painter.save()
                         painter.setPen(QPen(QColor("yellow"), 2))
                         painter.setBrush(QColor(0, 0, 255, 150))
@@ -3205,18 +3335,22 @@ class VanbascoPainter(QWidget):
                         try:
                             hue = abs(hash(code)) % 360
                             code_color = QColor.fromHsv(hue, 255, 220)
-                        except: code_color = self.queue_text_color
+                        except Exception:
+                            code_color = self.queue_text_color
                     else:
                         code_color = self.queue_text_color
 
-                    self._draw_text_with_outline(painter, q_x, q_y + q_ascent, code_text,
+                    painter.save()
+                    painter.setOpacity(painter.opacity() * swap_alpha)
+                    self._draw_text_with_outline(painter, q_x, q_y + q_ascent, draw_str,
                                                     self.queue_font, code_color, self.queue_list_outline_color,
                                                     False, outline_thickness=self.queue_outline_thickness)
+                    painter.restore()
                     if idx == getattr(self, 'next_queue_index', 0):
                         painter.save()
                         painter.setPen(QPen(code_color, 2.0))
                         painter.drawLine(QPointF(q_x, q_y+q_ascent+4),
-                                         QPointF(q_x+fm.horizontalAdvance(code.zfill(6)), q_y+q_ascent+4))
+                                         QPointF(q_x+item_w, q_y+q_ascent+4))
                         painter.restore()
                     q_x += code_width
 
@@ -3236,7 +3370,7 @@ class VanbascoPainter(QWidget):
                                          False, outline_thickness=self.queue_outline_thickness)
 
         # Calculate Y for subsequent elements
-        next_y_start = padding + q_height + 10
+        next_y_start = q_y + q_height + 10
         if self.queue_selected_info:
             next_y_start += q_height + 10
 
@@ -3255,28 +3389,17 @@ class VanbascoPainter(QWidget):
             next_y_start += q_height + 10
 
         if self.ui_state == 'PLAYING' and not self.playback_input_code and self.show_playback_info:
-            display_text = ""
-            label_color = self.info_playing_color
-            total_count = self.total_reservations if self.total_reservations is not None else len(self.reservation_list)
-            has_queue = (total_count > 0)
-
-            if not has_queue:
-                display_text = f"Playing: {self.info_text_playing}"
-                label_color = self.info_playing_color
-            else:
-                if self.info_mode_show_playing:
-                    display_text = f"Playing: {self.info_text_playing}"
-                    label_color = self.info_playing_color
-                else:
-                    display_text = f"Next Song: {self.info_text_next}"
-                    label_color = self.info_next_color
-
-            if display_text:
+            playing_str = getattr(self, '_playing_info_displayed', '') or self.info_text_playing
+            if playing_str:
+                display_text = f"Playing: {playing_str}"
                 status_font = QFont(self.queue_font)
                 painter.setFont(status_font)
+                painter.save()
+                painter.setOpacity(painter.opacity() * float(getattr(self, '_playing_info_alpha', 1.0)))
                 self._draw_text_with_outline(painter, padding, next_y_start + q_ascent, display_text,
-                                             status_font, label_color, self.queue_list_outline_color,
+                                             status_font, self.info_playing_color, self.queue_list_outline_color,
                                              False, outline_thickness=self.queue_outline_thickness)
+                painter.restore()
 
             next_y_start += q_height + 10
 
@@ -6091,6 +6214,56 @@ class VanbascoPainter(QWidget):
     def set_info_status(self, playing: str, next_song: str):
         self.info_text_playing = playing
         self.info_text_next = next_song
+        if playing != self._playing_info_target:
+            self._playing_info_target = playing
+            if self._playing_info_anim is not None:
+                self._playing_info_anim.stop()
+                self._playing_info_anim = None
+
+            if not self._playing_info_displayed:
+                self._playing_info_displayed = playing
+                if playing:
+                    anim = QVariantAnimation(self)
+                    anim.setDuration(240)
+                    anim.setStartValue(0.0)
+                    anim.setEndValue(1.0)
+                    anim.setEasingCurve(QEasingCurve.OutCubic)
+                    anim.valueChanged.connect(lambda v: (setattr(self, '_playing_info_alpha', float(v)), self.update()))
+                    anim.finished.connect(lambda: setattr(self, '_playing_info_alpha', 1.0))
+                    self._playing_info_anim = anim
+                    anim.start()
+                else:
+                    self._playing_info_alpha = 1.0
+            else:
+                fade_out = QVariantAnimation(self)
+                fade_out.setDuration(150)
+                fade_out.setStartValue(self._playing_info_alpha)
+                fade_out.setEndValue(0.0)
+                fade_out.setEasingCurve(QEasingCurve.InCubic)
+                fade_out.valueChanged.connect(lambda v: (setattr(self, '_playing_info_alpha', float(v)), self.update()))
+
+                def _swap_and_fade_in():
+                    if self._playing_info_anim is not fade_out:
+                        return
+                    self._playing_info_displayed = self._playing_info_target
+                    if not self._playing_info_displayed:
+                        self._playing_info_alpha = 1.0
+                        self._playing_info_anim = None
+                        self.update()
+                        return
+                    fade_in = QVariantAnimation(self)
+                    fade_in.setDuration(240)
+                    fade_in.setStartValue(0.0)
+                    fade_in.setEndValue(1.0)
+                    fade_in.setEasingCurve(QEasingCurve.OutCubic)
+                    fade_in.valueChanged.connect(lambda v: (setattr(self, '_playing_info_alpha', float(v)), self.update()))
+                    fade_in.finished.connect(lambda: (setattr(self, '_playing_info_alpha', 1.0), setattr(self, '_playing_info_anim', None)))
+                    self._playing_info_anim = fade_in
+                    fade_in.start()
+
+                fade_out.finished.connect(_swap_and_fade_in)
+                self._playing_info_anim = fade_out
+                fade_out.start()
         self.update()
 
     # --- NEW: Mini Timer Methods with Progress Bar ---
