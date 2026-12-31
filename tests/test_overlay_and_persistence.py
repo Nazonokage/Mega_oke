@@ -231,6 +231,22 @@ class TestSettingsCascadingAndVolumes(unittest.TestCase):
         self.assertEqual(out["intro_volume"], 40)
         dlg.close()
 
+    def test_recursive_bg_media_scan_includes_child_folders(self):
+        from megaoke.app import KaraokeApp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sub = os.path.join(tmp, "nested", "deeper")
+            os.makedirs(sub)
+            top_vid = os.path.join(tmp, "top.mp4")
+            child_vid = os.path.join(sub, "child.mkv")
+            ignored = os.path.join(sub, "notes.txt")
+            for p in (top_vid, child_vid, ignored):
+                with open(p, "wb") as f:
+                    f.write(b"x")
+
+            found = KaraokeApp._scan_media_files_recursive(tmp, (".mp4", ".mkv"))
+            self.assertEqual(found, [top_vid, child_vid])
+
 
 if __name__ == "__main__":
     unittest.main()

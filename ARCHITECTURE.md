@@ -1,6 +1,6 @@
 # MegaOke — Architecture & Dependency Review
 
-> **Snapshot:** `E:\Documents\karaoke_data\megaoke_latestVer` · app version **27.3.67** · reviewed 2026-10-31
+> **Snapshot:** `Mega_oke` · app version **27.3.71** · updated 2026-12-31
 > **Scope:** what the program is made of, what it needs at runtime, and what will fight you when you turn it into one installable EXE.
 > **Companion docs:** [PACKAGING_PLAN.md](PACKAGING_PLAN.md) — monolith/installer plan ·
 > [REPLATFORM_PLAN.md](REPLATFORM_PLAN.md) — removing VLC, loopMIDI and 88emu, and cleaning the structure.
@@ -58,20 +58,20 @@ So: current `megaoke_latestVer` is the **newest source (27.3.67)**, `megaoke15` 
 
 ---
 
-## 2.5 Layout after the refactor (2026-10-31)
+## 2.5 Layout after the modular refactor (v27.3.71)
 
-The flat tree is gone. Everything now lives under `megaoke/`, and the module map
-below still applies — the only change is the package each file sits in:
+`megaoke/app.py` was reduced from ~9,437 lines to ~2,567 lines by extracting
+cohesive workers, overlays, and feature mixins into their respective packages:
 
 | Package | Modules |
 |---|---|
-| `megaoke/` | `__init__` (version), `__main__`, `app.py` (was `megaoke.pyw`) |
-| `megaoke/core/` | `config` (now **Qt-free**: paths, constants, `HAVE_MIDO`/`HAVE_VLC`), `paths` (single APP_ROOT/user-data resolver), `utils`, `licensing`, `credits`, `romanizer`, `anti_emulator` |
-| `megaoke/db/` | `parsers` |
-| `megaoke/karaoke/` | `queue` (was `queue_manager`), `lyrics_sync`, `tempo_utils`, `chord_detector` |
-| `megaoke/media/` | `audio`, `bassmidi`, `video` (VLC frame source), `vlc_runtime` (one VLC bootstrap), `ports` (backend contract), `midi_devices` (device failover) |
-| `megaoke/services/` | `cli_args`, `diagnostics`, `remote/{server,protocol,actions}` |
-| `megaoke/ui/` | `painter` (`ui_painter`), `painter_4lines`, `overlays`, `dialogs`, `setup_screen` (`k_setup`), `scoring`, `dotmatrix_display`, `dotmatrix_marquee`, `marquee_overlay`, `changelogs` |
+| `megaoke/` | `__init__` (`__version__ = "27.3.71"`), `__main__`, `app.py` (`KaraokeApp` window shell, keybindings, shutdown & startup) |
+| `megaoke/core/` | `config` (**Qt-free**: paths, constants, `HAVE_MIDO`/`HAVE_VLC`), `paths`, `settings_store`, `settings_mixin` (`SettingsMixin`), `session_cache`, `utils`, `licensing`, `credits`, `romanizer`, `anti_emulator` |
+| `megaoke/db/` | `parsers`, `locate`, `workers` (`SearchWorker`, `SongLoaderWorker`, search normalization), `library_mixin` (`SongLibraryMixin`: MEGIDX/MGD loading, user content scan, song CRUD) |
+| `megaoke/karaoke/` | `queue` (`QueueManager` + atomic `save_queue_atomic`/`load_queue_safe`), `queue_mixin` (`QueueControllerMixin`), `playback_mixin` (`PlaybackEngineMixin`), `music_box_mixin` (`MusicBoxMixin`), `coin_mixin` (`CoinVoucherMixin`), `scoring_mixin` (`ScoringRankingMixin`), `lyrics_sync`, `tempo_utils`, `chord_detector` |
+| `megaoke/media/` | `audio`, `bassmidi`, `video` / `video_cv` / `qt_media`, `bg_media_mixin` (`BackgroundMediaMixin` + `CameraWorker`, recursive BGV/image scanning), `bgv_folders`, `vlc_runtime`, `ports`, `midi_devices`, `capabilities` |
+| `megaoke/services/` | `cli_args`, `diagnostics`, `remote/{server,protocol,actions}`, `remote_mixin` (`RemoteControlMixin`) |
+| `megaoke/ui/` | `overlay_manager` (`SecondaryWindowManager`: fade, 10s auto-dismiss, click-outside, transition cleanup), `search_mixin` (`SearchOverlayMixin`), `playback_controls`, `painter`, `painter_4lines`, `overlays`, `dialogs`, `help_dialog`, `setup_screen`, `scoring`, `dotmatrix_display`, `dotmatrix_marquee`, `marquee_overlay`, `changelogs`, `database_prompt`, `panel_theme` |
 | `megaoke/resources/` | `resources_rc` (generated) |
 
 Also gone: every `from config import *` (14 of them) and the ~40 dead Qt
