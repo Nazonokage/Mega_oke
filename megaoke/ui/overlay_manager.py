@@ -23,7 +23,7 @@ from PyQt5.QtCore import (
 from PyQt5.QtWidgets import QApplication, QDialog, QWidget
 
 
-DEFAULT_AUTO_DISMISS_SEC = 7
+DEFAULT_AUTO_DISMISS_SEC = 10
 FADE_IN_MS = 160
 FADE_OUT_MS = 220
 
@@ -372,10 +372,12 @@ class SecondaryWindowManager(QObject):
         etype = event.type()
         is_interaction = etype in (
             QEvent.MouseMove,
+            QEvent.HoverMove,
             QEvent.MouseButtonPress,
             QEvent.MouseButtonRelease,
             QEvent.Wheel,
             QEvent.KeyPress,
+            QEvent.KeyRelease,
             QEvent.TouchBegin,
             QEvent.TouchUpdate,
         )
@@ -386,24 +388,27 @@ class SecondaryWindowManager(QObject):
         for entry in list(self._entries.values()):
             if not entry.is_open() or entry.fading_out or not entry.auto_dismiss:
                 continue
-            if entry.widget is not None and self._widget_belongs_to_entry(obj, entry):
-                self._restart_idle_timer(entry)
-            elif entry.rect_fn is not None and etype != QEvent.MouseMove:
-                gpos = self._global_pos_from_event(obj, event)
-                rect = entry.rect_fn()
-                if gpos is not None and rect is not None and rect.contains(gpos):
+            if entry.widget is not None:
+                if self._widget_belongs_to_entry(obj, entry):
                     self._restart_idle_timer(entry)
-            elif entry.rect_fn is not None and etype == QEvent.MouseMove:
-                gpos = self._global_pos_from_event(obj, event)
-                rect = entry.rect_fn()
-                if gpos is not None and rect is not None and rect.contains(gpos):
+                elif etype in (QEvent.KeyPress, QEvent.KeyRelease) and entry.widget.isActiveWindow():
                     self._restart_idle_timer(entry)
-            elif entry.rect_fn is not None and etype == QEvent.KeyPress:
-                # Keyboard input while a painted overlay (Search / SetupScreen) is open
-                self._restart_idle_timer(entry)
+            elif entry.rect_fn is not None:
+                if etype in (QEvent.KeyPress, QEvent.KeyRelease):
+                    # Keyboard input while a painted overlay (Search / SetupScreen) is open
+                    self._restart_idle_timer(entry)
+                else:
+                    gpos = self._global_pos_from_event(obj, event)
+                    rect = entry.rect_fn()
+                    if gpos is not None and rect is not None and rect.contains(gpos):
+                        self._restart_idle_timer(entry)
 
         # 2) Click-outside-to-exit for open non-modal secondary windows
-        if etype == QEvent.MouseButtonPress and not self._has_active_modal():
+        if (
+            etype == QEvent.MouseButtonPress
+            and not self._has_active_modal()
+            and QApplication.activePopupWidget() is None
+        ):
             gpos = self._global_pos_from_event(obj, event)
             if gpos is not None:
                 for key, entry in list(self._entries.items()):

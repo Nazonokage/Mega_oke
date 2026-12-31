@@ -1989,7 +1989,7 @@ class KaraokeApp(QWidget):
             'song_title_outline_color': '#000000', 'queue_list_outline_color': '#000000',
             'current_title_outline_color': '#000000',
             'current_playback_outline_color': '#000000', 'queue_display_limit': 8,
-            'overlay_auto_dismiss_sec': 7,
+            'overlay_auto_dismiss_sec': 10,
             'idle_glow_enabled': False, 'show_reservation_queue': True,
             'bg_display_mode': 'Fill', 'bg_video_continuous_play': True,
             'idle_select_style': 'Default',
@@ -3446,7 +3446,7 @@ class KaraokeApp(QWidget):
         self.load_key_bindings()
         if hasattr(self, 'overlay_manager'):
             self.overlay_manager.set_auto_dismiss_seconds(
-                self.settings.get('overlay_auto_dismiss_sec', 7)
+                self.settings.get('overlay_auto_dismiss_sec', 10)
             )
 
         # Dot-matrix marquee (Projector Remote) — Display > Marquee settings
@@ -6653,7 +6653,7 @@ class KaraokeApp(QWidget):
 
     def _init_overlay_manager(self):
         self.overlay_manager = SecondaryWindowManager(
-            self, auto_dismiss_sec=self.settings.get('overlay_auto_dismiss_sec', 7)
+            self, auto_dismiss_sec=self.settings.get('overlay_auto_dismiss_sec', 10)
         )
         self.overlay_manager.install()
         self.overlay_manager.register(

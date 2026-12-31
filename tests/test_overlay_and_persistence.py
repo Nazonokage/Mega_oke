@@ -7,7 +7,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt
-from PyQt5.QtGui import QMouseEvent
+from PyQt5.QtGui import QKeyEvent, QMouseEvent
 from PyQt5.QtWidgets import QApplication, QDialog, QPushButton, QWidget
 
 from megaoke.karaoke.queue import QueueManager, load_queue_safe, save_queue_atomic
@@ -68,12 +68,12 @@ class TestOverlayManagerAndDialogs(unittest.TestCase):
     def setUpClass(cls):
         cls.app = _ensure_app()
 
-    def test_default_7s_and_transition_dismiss(self):
+    def test_default_10s_and_transition_dismiss(self):
         main = QWidget()
         main.resize(800, 600)
         mgr = SecondaryWindowManager(main)
         self.assertEqual(mgr.auto_dismiss_seconds(), DEFAULT_AUTO_DISMISS_SEC)
-        self.assertEqual(mgr.auto_dismiss_seconds(), 7)
+        self.assertEqual(mgr.auto_dismiss_seconds(), 10)
 
         state = {"queue": True, "search": True, "setup": True}
         mgr.register(
@@ -130,6 +130,26 @@ class TestOverlayManagerAndDialogs(unittest.TestCase):
         self.assertTrue(mgr._entries["search"].fading_out)
         mgr.dismiss("search", animated=False)
         self.assertFalse(state["search"])
+        mgr.shutdown()
+
+    def test_keypress_resets_idle_timer_on_painted_overlay(self):
+        main = QWidget()
+        main.resize(800, 600)
+        mgr = SecondaryWindowManager(main, auto_dismiss_sec=10)
+        mgr.register(
+            "search",
+            is_open=lambda: True,
+            close_fn=lambda: None,
+            rect_fn=lambda: QRect(100, 100, 300, 200),
+        )
+        mgr.notify_opened("search", animated=False)
+        timer = mgr._entries["search"].idle_timer
+        timer.stop()
+        self.assertFalse(timer.isActive())
+
+        key_ev = QKeyEvent(QEvent.KeyPress, Qt.Key_A, Qt.NoModifier, "a")
+        mgr.eventFilter(main, key_ev)
+        self.assertTrue(timer.isActive())
         mgr.shutdown()
 
     def test_duplicate_dialog_and_non_modal_help(self):

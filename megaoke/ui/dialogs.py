@@ -5414,7 +5414,7 @@ class SettingsDialog(QDialog):
         self.overlay_auto_dismiss_spin.setRange(0, 60)
         self.overlay_auto_dismiss_spin.setSpecialValueText("Off")
         self.overlay_auto_dismiss_spin.setSuffix(" s")
-        self.overlay_auto_dismiss_spin.setValue(int(self.current_settings.get('overlay_auto_dismiss_sec', 7)))
+        self.overlay_auto_dismiss_spin.setValue(int(self.current_settings.get('overlay_auto_dismiss_sec', 10)))
         self.overlay_auto_dismiss_spin.setMaximumWidth(90)
         queue_ctrl_form.addRow("Auto-Dismiss Overlays After:", self.overlay_auto_dismiss_spin)
 
@@ -9780,7 +9780,7 @@ class SettingsDialog(QDialog):
             'song_outline_color': '#000000', 'song_code_outline_color': '#000000',
             'song_title_outline_color': '#000000', 'queue_list_outline_color': '#000000',
             'current_title_outline_color': '#000000', 'current_playback_outline_color': '#000000',
-            'idle_glow_enabled': False, 'show_reservation_queue': True, 'queue_display_limit': 8, 'overlay_auto_dismiss_sec': 7, 'bg_display_mode': 'Fill',
+            'idle_glow_enabled': False, 'show_reservation_queue': True, 'queue_display_limit': 8, 'overlay_auto_dismiss_sec': 10, 'bg_display_mode': 'Fill',
             'queue_outline_thickness': 2, 'interlude_hiding_enabled': True, 'lyric_lookahead': 8000,
             'interlude_type': 'Text', 'interlude_text': 'Instrumental', 'interlude_image_path': '',
             'interlude_font_size': 48, 'interlude_color': '#ffffff',
